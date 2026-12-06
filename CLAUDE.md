@@ -15,3 +15,8 @@ Default labels: needs-triage, needs-info, ready-for-agent, ready-for-human, wont
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Working here
+
+- Tests: `bash tests/invariants_test.sh && bash tests/reconcile_test.sh` (CI runs both). Mutation-check guards with `tests/mutate.sh`. Review rules: `CODING_STANDARDS.md`.
+- Sandbox: commit signing (1Password agent), `gh` and `todo` only work with the sandbox off. `$TMPDIR` differs in and out of the sandbox, so never share temp files between the two.
