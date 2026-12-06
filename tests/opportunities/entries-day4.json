@@ -1,0 +1,5 @@
+[
+ {"id": 401, "feed": "DevTools Weekly", "title": "Passkeys land in developer tools", "url": "https://passkeys.example.com/devtools", "excerpt": "Passkeys everywhere."},
+ {"id": 402, "feed": "AI Weekly", "title": "Local model runners compared", "url": "https://runners.example.net/compare", "excerpt": "Runners."},
+ {"id": 403, "feed": "Misc", "title": "A keyboard review", "url": "https://keys.example.org/review", "excerpt": "Clicky."}
+]

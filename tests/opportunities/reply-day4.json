@@ -1,0 +1,14 @@
+[
+ {"entry_ids": [401], "working_title": "Passkeys replace passwords in developer tools", "pillar": "A_builds", "pillar_fit": 8, "visual_potential": 8,
+  "claims": [{"text": "Developer tools now accept passkeys for sign-in", "entry_id": 401}], "is_release_claim": false,
+  "source_urls": ["https://passkeys.example.com/devtools"], "search_queries": ["passkeys for developers"],
+  "format_hint": "build_walkthrough", "security_angle": "Phishing-resistant sign-in.", "risk_flags": ["none"]},
+ {"entry_ids": [402], "working_title": "Comparing local LLM runners for coding", "pillar": "A_builds", "pillar_fit": 7, "visual_potential": 7,
+  "claims": [{"text": "Several local LLM runners were benchmarked on coding tasks", "entry_id": 402}], "is_release_claim": false,
+  "source_urls": ["https://runners.example.net/compare"], "search_queries": ["local llm runner"],
+  "format_hint": "build_walkthrough", "security_angle": "Code stays on your machine.", "risk_flags": ["none"]},
+ {"entry_ids": [403], "working_title": "A mechanical keyboard for coding", "pillar": "A_builds", "pillar_fit": 2, "visual_potential": 2,
+  "claims": [{"text": "A new mechanical keyboard was reviewed", "entry_id": 403}], "is_release_claim": false,
+  "source_urls": ["https://keys.example.org/review"], "search_queries": ["mechanical keyboard coding"],
+  "format_hint": "short_only", "security_angle": "None really.", "risk_flags": ["none"]}
+]

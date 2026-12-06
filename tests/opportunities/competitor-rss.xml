@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <title>Competitor</title>
+ <entry>
+  <yt:videoId>cmpNEW00001</yt:videoId>
+  <yt:channelId>UCcompetitor0000000000aa</yt:channelId>
+  <title>Why passkeys beat passwords for devs</title>
+  <published>2026-03-11T15:00:00+00:00</published>
+  <media:group><media:community><media:statistics views="4321"/></media:community></media:group>
+ </entry>
+ <entry>
+  <yt:videoId>cmpOLD00001</yt:videoId>
+  <yt:channelId>UCcompetitor0000000000aa</yt:channelId>
+  <title>Old talk one</title>
+  <published>2025-01-02T10:00:00+00:00</published>
+  <media:group><media:community><media:statistics views="1300"/></media:community></media:group>
+ </entry>
+</feed>

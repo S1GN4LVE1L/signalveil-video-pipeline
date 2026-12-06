@@ -54,11 +54,15 @@ done
 # a valid query does reach a tool-holding worker, with only its tools
 printf 'cursor ai editor\nrust async runtime\n' | run enrich > /dev/null || fail "enrich refused clean queries"
 grep -qx -- "$repo/mcp/agents/enrich.json" "$t/args" || fail "enrich ran without its MCP config"
-grep -qx -- 'mcp__vidiq__vidiq_balance,mcp__vidiq__vidiq_keyword_research,mcp__vidiq__vidiq_outliers' "$t/args" \
+grep -qx -- 'mcp__vidiq__vidiq_keyword_research,mcp__vidiq__vidiq_outliers' "$t/args" \
   || fail "enrich allowed tools wrong"
 
 grep -qx -- "$repo/mcp/agents/enrich.prompt" "$t/args" || fail "enrich ran without its system prompt"
 [ "$(grep -A1 -x -- '--max-turns' "$t/args" | tail -1)" = 8 ] || fail "enrich max turns not from enrich.limits"
+# the balance worker takes one fixed word and holds only the free balance tool
+echo balance | run balance > /dev/null || fail "balance worker refused its fixed input"
+grep -qx -- 'mcp__vidiq__vidiq_balance' "$t/args" || fail "balance allowed tools wrong"
+echo 'balance please' | run balance > /dev/null 2>&1 && fail "balance worker accepted other input"
 printf 'a b c\nd e f\ng h i\nj k l\n' | run enrich > /dev/null 2>&1 && fail "enrich accepted more than 3 lines"
 printf 'caf\xc3\xa9 tools\n' | run enrich > /dev/null 2>&1 && fail "enrich accepted non-ASCII input"
 # known limit (see sv-claude shortcut): plain-word injection fits the charset; tool allowlist + caps bound it
