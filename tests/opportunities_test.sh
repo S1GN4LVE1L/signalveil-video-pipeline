@@ -19,7 +19,7 @@ case "\$*" in
   *agents/enrich.json*)
     n=\$(( \$(cat "$t/vidiq-calls" 2>/dev/null || echo 0) + 1 )); echo \$n > "$t/vidiq-calls"
     tee "$t/vidiq.\$n" | jq -R -s --argjson v "\${FAKE_VOLUME:-null}" --argjson b "\${FAKE_BREAKOUT:-null}" \
-      'split("\n") | map(select(. != "") | {query: ., volume: \$v, competition: 40, top_breakout: \$b})'
+      'split("\n") | map(select(. != "") | {query: (env.FAKE_QUERY // .), volume: \$v, competition: 40, top_breakout: \$b})'
     exit 0 ;;
 esac
 n=\$(( \$(cat "$t/calls" 2>/dev/null || echo 0) + 1 )); echo \$n > "$t/calls"
@@ -210,25 +210,28 @@ grep -q 'not-a-channel' "$t/err" || fail "invalid channel ID not logged"
 [ "$(opp 'Comparing local' "json_extract(demand_signals, '$.competitor_coverage.value')")" = '[]' ] || fail "uncovered story not marked uncovered"
 [ "$(opp 'A Rust linter' "json_type(demand_signals, '$.competitor_coverage.value')")" = null ] || fail "coverage not unknown (null) before any channel was watched"
 day 4 2026-03-12
-grep -q 'channels?' "$t/http.log" && fail "upload history fetched again the same week"
+grep -qE 'channels\?|playlistItems' "$t/http.log" && fail "upload history fetched again the same week"
 grep -q 'feeds/videos.xml' "$t/http.log" || fail "RSS not checked on the daily run"
 [ "$(cat "$t/vidiq-calls")" = 2 ] || fail "a rerun called vidIQ again"
 # the credit floor (300) stops calls: 315 covers one 10-credit call, not two
-(export SV_STATE_DIR=$t/state3 VAULT=$t/vault3 FAKE_BALANCE=315; mkdir -p "$SV_STATE_DIR/entries"; rm -f "$t/vidiq-calls"; day 4 2026-03-12)
+(export SV_STATE_DIR=$t/state3 VAULT=$t/vault3 FAKE_BALANCE=315 FAKE_BREAKOUT=25; mkdir -p "$SV_STATE_DIR/entries"; rm -f "$t/vidiq-calls"; day 4 2026-03-12)
 [ "$(cat "$t/vidiq-calls")" = 1 ] || fail "vidIQ called below the credit floor"
 sqlite3 "$t/state3/opportunities.db" "SELECT json_extract(demand_signals, '$.vidiq_volume.source') FROM opportunities" | grep -q 'floor' || fail "floor not given as the reason"
+[ "$(sqlite3 "$t/state3/opportunities.db" "SELECT json_extract(demand_signals, '$.vidiq_breakout.value') FROM opportunities WHERE record LIKE '%Passkeys replace%'")" = 10 ] || fail "breakout not capped at 10x"
 # an unreadable balance fails closed
 (export SV_STATE_DIR=$t/state4 VAULT=$t/vault4 FAKE_BALANCE='plenty'; mkdir -p "$SV_STATE_DIR/entries"; rm -f "$t/vidiq-calls"; day 4 2026-03-12)
 [ -e "$t/vidiq-calls" ] && fail "vidIQ called without a readable balance"
 [ "$(sqlite3 "$t/state4/opportunities.db" "SELECT state FROM opportunities WHERE record LIKE '%Passkeys replace%'")" = Idea ] || fail "fixture: Passkeys should need vidIQ to reach 70"
 # the daily cap stops calls: 10 credits a day is one call
 jq '.vidiq.credits_per_day = 10' "$repo/config/scoring.json" > "$t/cap10.json"
-(export SV_SCORING=$t/cap10.json SV_STATE_DIR=$t/state5 VAULT=$t/vault5; mkdir -p "$SV_STATE_DIR/entries"; rm -f "$t/vidiq-calls"; day 4 2026-03-12)
+(export SV_SCORING=$t/cap10.json SV_STATE_DIR=$t/state5 VAULT=$t/vault5 FAKE_VOLUME=20000 FAKE_QUERY='some other phrase'; mkdir -p "$SV_STATE_DIR/entries"; rm -f "$t/vidiq-calls"; day 4 2026-03-12)
 [ "$(cat "$t/vidiq-calls")" = 1 ] || fail "vidIQ called past the daily cap"
 sqlite3 "$t/state5/opportunities.db" "SELECT json_extract(demand_signals, '$.vidiq_volume.source') FROM opportunities" | grep -q 'daily cap' || fail "cap not given as the reason"
+[ "$(sqlite3 "$t/state5/opportunities.db" "SELECT json_type(demand_signals, '$.vidiq_volume.value') FROM opportunities WHERE record LIKE '%Passkeys replace%'")" = null ] || fail "a vidIQ answer for another phrase was used"
 
 # a group/other-readable credential file stops the run before any model call
-chmod 644 "$SV_CONFIG_DIR/youtube-api"; calls=$(cat "$t/calls")
+chmod 644 "$SV_CONFIG_DIR/youtube-api"; calls=$(cat "$t/calls"); : > "$t/http.log"
 "$repo/bin/feed-opportunities.sh" > /dev/null 2>&1 && fail "ran with a 644 credential file"
 [ "$(cat "$t/calls")" = "$calls" ] || fail "model called despite the credential check"
+[ -s "$t/http.log" ] && fail "HTTP requests made despite the credential check"
 echo "opportunities_test: ok"
