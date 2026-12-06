@@ -1,0 +1,87 @@
+[
+ {
+  "entry_ids": [
+   201
+  ],
+  "working_title": "A Rust linter for AI written code",
+  "pillar": "A_builds",
+  "pillar_fit": 6,
+  "visual_potential": 6,
+  "claims": [
+   {
+    "text": "A Rust linter for AI code shipped",
+    "entry_id": 201
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://devtools.example.com/rust-lint"
+  ],
+  "search_queries": [
+   "rust ai linter"
+  ],
+  "format_hint": "build_walkthrough",
+  "security_angle": "Harden the file server.",
+  "risk_flags": [
+   "none"
+  ]
+ },
+ {
+  "entry_ids": [
+   202,
+   203
+  ],
+  "working_title": "MCP servers leak files through prompt injection",
+  "pillar": "B_breaks",
+  "pillar_fit": 10,
+  "visual_potential": 10,
+  "claims": [
+   {
+    "text": "Prompt injection makes MCP file servers read arbitrary files",
+    "entry_id": 202
+   },
+   {
+    "text": "The flaw is tracked as CVE-2026-0001",
+    "entry_id": 202
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://securitylab.example.com/mcp-injection-part-2",
+   "https://cve.example.org/CVE-2026-0001-update"
+  ],
+  "search_queries": [
+   "mcp prompt injection"
+  ],
+  "format_hint": "incident_breakdown",
+  "security_angle": "Sandbox it.",
+  "risk_flags": [
+   "none"
+  ]
+ },
+ {
+  "entry_ids": [
+   204
+  ],
+  "working_title": "LLM API prices drop again this week",
+  "pillar": "C_business",
+  "pillar_fit": 3,
+  "visual_potential": 3,
+  "claims": [
+   {
+    "text": "LLM API prices fell",
+    "entry_id": 204
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://aiweekly.example.com/llm-pricing-2"
+  ],
+  "search_queries": [],
+  "format_hint": "signals_segment",
+  "security_angle": "Harden the file server.",
+  "risk_flags": [
+   "none"
+  ]
+ }
+]

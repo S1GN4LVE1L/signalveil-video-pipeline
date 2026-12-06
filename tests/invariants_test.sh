@@ -8,10 +8,12 @@ cd "$repo"
 
 # --- static: one gateway, minimal tool lists
 # any code naming claude (shell, python subprocess, --print...) outside the gateway; prose and tests excluded
-callers=$(grep -rlwi claude . --exclude-dir={.git,.claude,node_modules,tests,docs,plans,specs} --exclude='*.md' \
+# bare claude only: callers of the gateway name bin/sv-claude
+callers=$(grep -rlPi '(?<!sv-)\bclaude\b' . --exclude-dir={.git,.claude,node_modules,tests,docs,plans,specs} --exclude='*.md' \
   --exclude='.*' | grep -vx './bin/sv-claude' || true)
 [ -z "$callers" ] || fail "claude called outside bin/sv-claude: $callers"
 grep -rqi 'miniflux' bin lib mcp && fail "pipeline must hold no Miniflux key or server"
+grep -l 'feed_items' mcp/agents/* && fail "a tool-holding worker's files mention <feed_items>"
 for j in mcp/agents/*.json; do
   w=${j%.json}
   for x in tools input-re prompt limits; do [ -f "$w.$x" ] || fail "$j lacks $w.$x"; done

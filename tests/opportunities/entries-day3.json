@@ -1,0 +1,30 @@
+[
+ {
+  "id": 201,
+  "feed": "DevTools Weekly",
+  "title": "New Rust linter for AI code",
+  "url": "https://devtools.example.com/rust-lint",
+  "excerpt": "A linter."
+ },
+ {
+  "id": 202,
+  "feed": "Security Weekly",
+  "title": "MCP file servers, again",
+  "url": "https://securitylab.example.com/mcp-injection-part-2",
+  "excerpt": "Follow-up."
+ },
+ {
+  "id": 203,
+  "feed": "NVD",
+  "title": "CVE update",
+  "url": "https://cve.example.org/CVE-2026-0001-update",
+  "excerpt": "Update."
+ },
+ {
+  "id": 204,
+  "feed": "AI Weekly",
+  "title": "LLM API prices drop again",
+  "url": "https://aiweekly.example.com/llm-pricing-2",
+  "excerpt": "Prices fell again."
+ }
+]

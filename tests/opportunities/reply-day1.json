@@ -1,0 +1,29 @@
+[
+ {
+  "entry_ids": [
+   106
+  ],
+  "working_title": "Agent sandbox escape write-up",
+  "pillar": "B_breaks",
+  "pillar_fit": 7,
+  "visual_potential": 7,
+  "claims": [
+   {
+    "text": "An agent runtime sandbox can be escaped",
+    "entry_id": 106
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://old.example.com/story"
+  ],
+  "search_queries": [
+   "agent sandbox escape"
+  ],
+  "format_hint": "incident_breakdown",
+  "security_angle": "Harden the file server.",
+  "risk_flags": [
+   "none"
+  ]
+ }
+]
