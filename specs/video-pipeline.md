@@ -101,7 +101,7 @@ A daily pipeline that turns the Digest into scored Opportunities on the Beat, le
 - **Caps (starting values, config)**: vidIQ 60/day with a 300-credit floor; Higgsfield 120 per Short, 400/day, 1,500/month; max 3 attempts per Shot.
 - **Formats**: Short 35–50 s, 1080×1920, −14 LUFS, H.264/AAC; theme in one file with a 1.5 s bumper.
 - **Secrets**: one file per credential under the pipeline's config directory, mode 600; workers read only their own; startup check refuses group/other-readable files.
-- **External contracts to re-verify before building** (recalled, not checked): vidIQ voiceover and research tool parameters and prices; Higgsfield generation params, `use_unlim`, per-Shot cost; whisper.cpp 1.9.5 flags (`-ojf`, `-ml 1`, prompt token limit) and whether word-split output keeps token probabilities; Remotion CLI and licence; YouTube Data API upload with `publishAt`, AI-disclosure field, unit costs and uploads-playlist ID rule; Kokoro install and voice IDs.
+- **External contracts** (re-verified 2026-12-05 in `docs/research/vendor-contracts.md`; its "Changes the spec and plan should pick up" list is folded into the plan): vidIQ voiceover and research tool parameters and prices; Higgsfield generation params, `use_unlim`, per-Shot cost; whisper.cpp 1.9.5 flags (`-ojf`, `-ml 1`, prompt token limit) and whether word-split output keeps token probabilities; Remotion CLI and licence; YouTube Data API upload with `publishAt`, AI-disclosure field, unit costs and uploads-playlist ID rule; Kokoro install and voice IDs.
 
 ## Testing Decisions
 
