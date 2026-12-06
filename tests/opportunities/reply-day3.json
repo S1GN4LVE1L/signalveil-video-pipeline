@@ -58,5 +58,30 @@
   "risk_flags": [
    "none"
   ]
+ },
+ {
+  "entry_ids": [
+   204
+  ],
+  "working_title": "LLM API prices drop again this week",
+  "pillar": "C_business",
+  "pillar_fit": 3,
+  "visual_potential": 3,
+  "claims": [
+   {
+    "text": "LLM API prices fell",
+    "entry_id": 204
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://aiweekly.example.com/llm-pricing-2"
+  ],
+  "search_queries": [],
+  "format_hint": "signals_segment",
+  "security_angle": "Harden the file server.",
+  "risk_flags": [
+   "none"
+  ]
  }
 ]

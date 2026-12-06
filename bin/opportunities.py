@@ -154,24 +154,30 @@ def extract(db):
         bad = {i: errs for i, r in enumerate(recs) if (errs := record_errors(r, entries))}
         if not bad or attempt == 2:
             break
-        log(f"attempt 1: {len(bad)} invalid records; retrying once")
+        log(f"attempt 1: {len(bad)} invalid Opportunities; retrying once")
     if recs is None:
         sys.exit("opportunities: no usable reply after one retry")
     for i, errs in bad.items():
         title = recs[i].get("working_title") if isinstance(recs[i], dict) else None
-        log(f"dropped record {i} ({title!r}): {'; '.join(errs)}")
+        log(f"dropped Opportunity {i} ({title!r}): {'; '.join(errs)}")
     db.execute("BEGIN IMMEDIATE")
     for i, rec in enumerate(recs):
         if i in bad:
             continue
-        urls = list(dict.fromkeys(canonical(u) for u in rec["source_urls"]))
-        if any(db.execute("SELECT 1 FROM seen_urls WHERE canonical_url = ?", (u,)).fetchone() for u in urls):
-            continue  # a story already stored: one row per URL
-        seed = urls[0] if urls else "entries:" + ",".join(map(str, sorted(rec["entry_ids"])))
+        urls = source_urls(rec)
+        seen = [r["opp_id"] for u in urls if (r := db.execute("SELECT opp_id FROM seen_urls WHERE canonical_url = ?", (u,)).fetchone())]
+        if len(seen) == len(urls) and urls:
+            continue  # every URL already stored: the same story, no new row
+        new = [u for u in urls if not db.execute("SELECT 1 FROM seen_urls WHERE canonical_url = ?", (u,)).fetchone()]
+        seed = new[0] if new else "entries:" + ",".join(map(str, sorted(rec["entry_ids"])))
         opp_id = hashlib.sha256(seed.encode()).hexdigest()[:16]
-        db.execute("INSERT OR IGNORE INTO opportunities (opp_id, entry_ids, record, first_seen, updated_at) VALUES (?, ?, ?, ?, datetime('now'))",
-                   (opp_id, json.dumps(rec["entry_ids"]), json.dumps(rec), TODAY))
-        db.executemany("INSERT OR IGNORE INTO seen_urls VALUES (?, ?, ?)", [(u, TODAY, opp_id) for u in urls])
+        # a URL already stored puts it in that story's Cluster (canonical URL match comes before similarity)
+        joined = db.execute("SELECT cluster_id FROM opportunities WHERE opp_id = ?", (seen[0],)).fetchone() if seen else None
+        db.execute("INSERT OR IGNORE INTO opportunities (opp_id, cluster_id, entry_ids, record, score_breakdown, first_seen, updated_at) VALUES (?, ?, ?, ?, ?, ?, datetime('now'))",
+                   (opp_id, joined and (joined["cluster_id"] or seen[0]),  # not yet clustered: that row's own id is its new Cluster's
+                     json.dumps(rec["entry_ids"]), json.dumps(rec),
+                    json.dumps({"cluster": {"joined_by": f"shared URL with {seen[0]}"}}) if joined else None, TODAY))
+        db.executemany("INSERT OR IGNORE INTO seen_urls VALUES (?, ?, ?)", [(u, TODAY, opp_id) for u in new])
     db.execute("COMMIT")
 
 
@@ -185,10 +191,14 @@ def jaccard(a, b):
     return len(a & b) / len(a | b) if a | b else 0.0
 
 
-def recent(db):
-    """(opp_id, cluster_id, first_seen, shingles) of the last novelty_days days."""
-    rows = db.execute("SELECT opp_id, cluster_id, first_seen, record FROM opportunities WHERE first_seen >= ?",
-                      (day_offset(-CFG["novelty_days"]),)).fetchall()
+def source_urls(rec):
+    return list(dict.fromkeys(canonical(u) for u in rec["source_urls"]))
+
+
+def recent(db, scored_only=False):
+    """(opp_id, cluster_id, first_seen, shingles) of the last novelty_days days; Scored ones only for novelty (Doc §B.8)."""
+    rows = db.execute("SELECT opp_id, cluster_id, first_seen, record FROM opportunities WHERE first_seen >= ?"
+                      + (" AND state = 'Scored'" if scored_only else ""), (day_offset(-CFG["novelty_days"]),)).fetchall()
     return [(r["opp_id"], r["cluster_id"], r["first_seen"], shingles(json.loads(r["record"]))) for r in rows]
 
 
@@ -197,16 +207,20 @@ def cluster(db):
     for r in db.execute("SELECT opp_id, record FROM opportunities WHERE cluster_id IS NULL ORDER BY rowid").fetchall():
         mine = shingles(json.loads(r["record"]))
         best = max(((jaccard(mine, s), c) for o, c, _, s in recent(db) if c and o != r["opp_id"]), default=(0.0, None))
-        cluster_id = best[1] if best[0] >= CFG["same_cluster_jaccard"] else r["opp_id"]
-        db.execute("UPDATE opportunities SET cluster_id = ? WHERE opp_id = ?", (cluster_id, r["opp_id"]))
+        joined = best[0] >= CFG["same_cluster_jaccard"]
+        note = {"cluster": {"joined_by": f"similarity {best[0]:.2f}" if joined else f"new (closest similarity {best[0]:.2f})"}}
+        db.execute("UPDATE opportunities SET cluster_id = ?, score_breakdown = ? WHERE opp_id = ?",
+                   (best[1] if joined else r["opp_id"], json.dumps(note), r["opp_id"]))
 
 
 def novelty(db, row):
-    """1 - max similarity to the last 30 days, not counting itself or today's members of its own Cluster."""
+    """(1 - max similarity to the last 30 days' Scored Opportunities, the closest one), not counting itself or
+    today's members of its own Cluster."""
     mine = shingles(json.loads(row["record"]))
-    sims = [jaccard(mine, s) for o, c, seen, s in recent(db)
+    sims = [(jaccard(mine, s), o) for o, c, seen, s in recent(db, scored_only=True)
             if o != row["opp_id"] and not (c == row["cluster_id"] and seen == TODAY)]
-    return round(1 - max(sims, default=0.0), 3)
+    sim, closest = max(sims, default=(0.0, None))
+    return round(1 - sim, 3), closest
 
 
 # --- 3. enrich: free demand signals
@@ -292,7 +306,7 @@ def enrich(db):
         rec = json.loads(r["record"])
         if off_beat(rec):
             continue
-        urls = list(dict.fromkeys(canonical(u) for u in rec["source_urls"]))
+        urls = source_urls(rec)
         signals = {}
         for name, (value, source) in (("hn_points", hn_points(urls)), ("gh_stars_7d", gh_stars_7d(urls))):
             signals[name] = {"value": value, "source": source}
@@ -319,21 +333,25 @@ def score(db):
         present = {k: s for k, s in signals.items() if s["value"] is not None and k in full}
         norm = [min(1.0, math.log10(1 + s["value"]) / math.log10(1 + full[k])) for k, s in present.items()]
         demand = sum(norm) / len(norm) if norm else None
-        urls = [canonical(u) for u in rec["source_urls"]]
+        urls = source_urls(rec)
         domains = {domain(u) for u in urls}
-        primary = any(domain(u) in PRIMARY_HOSTS for u in urls)
+        primary = sorted({domain(u) for u in urls} & set(PRIMARY_HOSTS))
         proof = int(len(domains) >= 2 and (primary or not rec["is_release_claim"]))
-        nov = novelty(db, row)
+        nov, closest = novelty(db, row)
         parts = {
             "pillar_fit": {"value": rec["pillar_fit"], "points": w["pillar_fit"] * rec["pillar_fit"] / 10},
             "demand": {"value": None if demand is None else round(demand, 3), "points": w["demand"] * (demand or 0),
                        "from": [s["source"] for s in present.values()],
-                       **({"note": "unknown: no demand signal answered; counts 0 points"} if demand is None else {})},
-            "novelty": {"value": nov, "points": w["novelty"] * nov},
+                       **({"note": "unknown: no demand signal answered; the other terms are rescaled to 100"} if demand is None else {})},
+            "novelty": {"value": nov, "points": w["novelty"] * nov, "closest": closest},
             "visual_potential": {"value": rec.get("visual_potential", 0), "points": w["visual_potential"] * rec.get("visual_potential", 0) / 10},
-            "proof": {"value": proof, "points": w["proof"] * proof, "note": f"{len(domains)} domains" + (", release claim" if rec["is_release_claim"] else "")},
+            "proof": {"value": proof, "points": w["proof"] * proof, "note": f"{len(domains)} domains" + (f", release claim, primary: {primary or 'none'}" if rec["is_release_claim"] else "")},
         }
-        total = round(sum(p["points"] for p in parts.values()), 1)
+        total = sum(p["points"] for p in parts.values())
+        if demand is None:  # unknown demand must not sink a good idea (spec story 8): judge it on what is known
+            total *= 100 / (100 - w["demand"])
+        total = round(total, 1)
+        parts.update(json.loads(row["score_breakdown"] or "{}"))  # how it joined its Cluster
         parts["weights"] = CFG["changed"]
         db.execute("UPDATE opportunities SET score = ?, score_breakdown = ?, state = ?, updated_at = datetime('now') WHERE opp_id = ?",
                    (total, json.dumps(parts), "Scored" if total >= CFG["threshold"] else "Idea", row["opp_id"]))
@@ -344,11 +362,11 @@ def slug_for(rec, opp_id):
     return (re.sub(r"[^a-z0-9]+", "-", rec["working_title"].lower()).strip("-")[:50].strip("-") or "opportunity") + "-" + opp_id[:6]
 
 
-def pending_file(row, slug):
+def pending_file(row):
     rec, parts = json.loads(row["record"]), json.loads(row["score_breakdown"])
     lines = ["---", f"title: {json.dumps(clean(rec['working_title']))}", f"opp_id: {row['opp_id']}", f"score: {row['score']}", "state: proposed", "---",
              f"# {clean(rec['working_title'])}", "",
-             f"Opportunity score {row['score']}: " + ", ".join(f"{k.replace('_', ' ')} {round(p['points'], 1)}" for k, p in parts.items() if isinstance(p, dict)), "",
+             f"Opportunity score {row['score']}: " + ", ".join(f"{k.replace('_', ' ')} {round(p['points'], 1)}" for k, p in parts.items() if isinstance(p, dict) and "points" in p), "",
              "## Claims", *(f"- {clean(c['text'])}" for c in rec["claims"]), "",
              "## Sources", *(f"- {u}" for u in rec["source_urls"]), "",
              f"Security angle: {clean(rec['security_angle'])}", "",
@@ -357,8 +375,8 @@ def pending_file(row, slug):
 
 
 def show(db):
-    today = db.execute("SELECT o.*, v.slug FROM opportunities o JOIN videos v ON v.opp_id = o.opp_id WHERE o.first_seen = ? ORDER BY o.score DESC", (TODAY,)).fetchall()
-    room = CFG["show_top"] - len(today)
+    shown_today = "SELECT o.*, v.slug FROM opportunities o JOIN videos v ON v.opp_id = o.opp_id WHERE o.first_seen = ? ORDER BY o.score DESC"
+    room = CFG["show_top"] - len(db.execute(shown_today, (TODAY,)).fetchall())
     candidates = db.execute("""SELECT * FROM opportunities o WHERE first_seen = ? AND score >= ? AND NOT EXISTS
         (SELECT 1 FROM videos v JOIN opportunities o2 ON o2.opp_id = v.opp_id WHERE o2.cluster_id = o.cluster_id)
         ORDER BY score DESC""", (TODAY, CFG["threshold"])).fetchall()
@@ -375,13 +393,13 @@ def show(db):
         if not list(QUEUE.glob(f"*/{row['slug']}.md")):
             f = QUEUE / "pending" / f"{row['slug']}.md"
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(pending_file(row, row["slug"]))
-    shown = db.execute("SELECT o.*, v.slug FROM opportunities o JOIN videos v ON v.opp_id = o.opp_id WHERE o.first_seen = ? ORDER BY o.score DESC", (TODAY,)).fetchall()
+            f.write_text(pending_file(row))
+    shown = db.execute(shown_today, (TODAY,)).fetchall()
     out = ["## Opportunities", ""]
     for n, row in enumerate(shown, 1):
         rec = json.loads(row["record"])
         links = ", ".join(f"[{urllib.parse.urlsplit(u).hostname}]({u})" for u in rec["source_urls"])
-        out.append(f"{n}. **{row['score']:.0f}** [[{row['slug']}]] {clean(rec['working_title'])} · {rec['pillar']} · {links}")
+        out.append(f"{n}. **{row['score']:.0f}** [[{row['slug']}]] {clean(rec['working_title'])} · {links}")
     if not shown:
         out.append(f"- none scored {CFG['threshold']} or more today")
     write_note_section("opportunities", out)
