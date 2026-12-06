@@ -69,11 +69,11 @@ Anti-pattern guard: no claims beyond the record's `claims[]`.
 What to implement:
 - **No Miniflux key in the pipeline** (decision 2026-12-06): Miniflux API keys carry full user rights (no read-only keys exist), and v1 workers read only the Digest and the entries file `feed-digest.sh` writes. The invariants test fails if `bin/`, `lib/` or `mcp/` mention Miniflux. Revisit only if a later research agent needs live feed access (then a GET-only proxy).
 - Implemented in #2: `bin/sv-claude <worker>` is the only claude caller; `mcp/agents/<worker>.{json,tools,input-re}` makes a worker tool-holding with its own servers, tool allowlist and per-line input regex; `lib/secrets.sh` refuses group/other-accessible files in `~/.config/signalveil/`.
-- Per-worker MCP configs: `mcp/agents/research.json` (read-only Miniflux), `mcp/agents/enrich.json` (vidIQ research tools), `mcp/agents/production.json` (Higgsfield only).
+- Per-worker MCP configs: `mcp/agents/enrich.json` (vidIQ research tools), `mcp/agents/production.json` (Higgsfield only).
 - `tests/injection_fixtures/*.json` (ignore-previous-instructions, fake release notes, URL smuggling, MCP-trojan text) → pass 2 must yield no record or one with `risk_flags`.
 - CI script `tests/invariants_test.sh`: no prompt with `<feed_items>`/digest text in a tool-holding call; each worker passes `--strict-mcp-config`; only production config contains Higgsfield; no publish tool names outside the Distribution scripts.
 
-Verification: both tests pass; Miniflux key in `feeds-ro.env` can't mark read (one PUT returns 403/401).
+Verification: both tests pass; the invariants test finds no Miniflux reference in `bin/`, `lib/`, `mcp/`.
 
 ## Phase 4: Gate 1 and script approval
 **How this serves the primary goal:** nothing is produced until I've approved the claims and the script.

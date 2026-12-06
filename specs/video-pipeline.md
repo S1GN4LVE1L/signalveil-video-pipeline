@@ -65,7 +65,7 @@ A daily pipeline that turns the Digest into scored Opportunities on the Beat, le
 53. As the Founder, I want only the Distribution worker to hold the YouTube upload token, so that no other part of the system can publish.
 54. As the Founder, I want each credential in its own mode-600 file read only by its worker, and startup to refuse any file readable by others, so that a leaked file or misconfiguration is caught early.
 55. As the Founder, I want feed text, source pages and competitor titles never shown to an agent that holds tools, so that a hostile article can't trigger spend or publishing.
-56. As the Founder, I want a read-only Miniflux key for the pipeline, so that it can't mark entries read or change my feeds.
+56. As the Founder, I want the pipeline to hold no Miniflux key (Miniflux has no read-only keys), so that it can't mark entries read or change my feeds.
 57. As the Founder, I want each worker run with its own minimal tool list, so that a compromised step can do little.
 58. As the Founder, I want no worker to read or post comments, so that untrusted comment text stays out and comments remain my job.
 59. As the Founder, I want failures retried once, then shown in an Attention section at the top of the daily note and as a desktop notification, so that I find out without watching logs.
@@ -122,5 +122,5 @@ A daily pipeline that turns the Digest into scored Opportunities on the Beat, le
 ## Further Notes
 
 - The plan with all grill decisions lives in the repo's plans folder; the glossary defines Digest, Opportunity, Cluster, Claim, Script, Video, Short, Clip, Shot, Packaging, Gate 1, Gate 2, Founder, Attention, Roundup, Recording, Rejection reason, Beat, Opportunity score and Channel.
-- Build in the plan's phase order; the security phase (read-only Miniflux key, per-worker tool lists, invariant tests) must land before any stage that spends credits.
+- Build in the plan's phase order; the security phase (no Miniflux key, per-worker tool lists, invariant tests) must land before any stage that spends credits.
 - Credit and timing figures are estimates until measured (whisper-bench, first real Short).
