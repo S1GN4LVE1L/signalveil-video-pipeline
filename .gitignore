@@ -1,0 +1,12 @@
+*.db
+*.db-*
+*token*.json
+.env
+*.env
+VideoQueue/
+work/
+*.mp4
+*.mp3
+*.wav
+.venv/
+node_modules/
