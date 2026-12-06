@@ -95,4 +95,11 @@ grep -q 'bad.*could not reconcile' "$note" || fail "bad file not in Attention"
 # a deleted rejected file is not nagged about
 rm "$q/rejected/beta.md"; run
 grep -q 'beta' "$note" && fail "missing rejected file reported"
+
+# a Competitor's Attention item (raised by competitors.py) is left open; a Video slug that merely starts "competitor-" is not
+sql "INSERT INTO attention (slug, message) VALUES ('competitor-UCcompetitor0000000000aa', 'history stopped'), ('competitor-tools-1a2b3c', 'stale')"
+run
+[ "$(sql "SELECT count(*) FROM attention WHERE slug = 'competitor-UCcompetitor0000000000aa' AND resolved_at IS NULL")" = 1 ] || fail "reconcile resolved a Competitor's Attention item"
+grep -q 'competitor-UCcompetitor0000000000aa.*history stopped' "$note" || fail "Competitor's Attention item not listed"
+[ "$(sql "SELECT count(*) FROM attention WHERE slug = 'competitor-tools-1a2b3c' AND resolved_at IS NULL")" = 0 ] || fail "a lookalike Video slug escaped resolution"
 echo "reconcile_test: ok"

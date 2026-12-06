@@ -14,6 +14,25 @@ callers=$(grep -rlPi '(?<!sv-)\bclaude\b' . --exclude-dir={.git,.claude,node_mod
 [ -z "$callers" ] || fail "claude called outside bin/sv-claude: $callers"
 grep -rqi 'miniflux' bin lib mcp && fail "pipeline must hold no Miniflux key or server"
 grep -l 'feed_items' mcp/agents/* && fail "a tool-holding worker's files mention <feed_items>"
+# Competitor video titles are third-party text (spec story 55): no tool-holding worker's files name them, and no function
+# that calls a tool-holding worker reads competitor_videos (opportunities_test also checks the inputs a run sends)
+grep -il 'competitor' mcp/agents/* && fail "a tool-holding worker's files mention Competitor videos"
+python3 - mcp/agents bin/*.py <<'EOF' || fail "a function on the way to a tool-holding worker reads Competitor video titles"
+import ast, pathlib, sys
+tooled = {p.stem for p in pathlib.Path(sys.argv[1]).glob("*.json")}
+bad, seen = [], set()
+for f in sys.argv[2:]:
+    src = pathlib.Path(f).read_text()
+    fns = {n.name: n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef)}
+    calls = {k: [c for c in ast.walk(n) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)] for k, n in fns.items()}
+    # functions calling worker("<tool-holding worker>"), then every function calling one of those, up to main
+    path = {k for k, cs in calls.items() if any(c.func.id == "worker" and c.args and getattr(c.args[0], "value", None) in tooled for c in cs)}
+    while grown := {k for k, cs in calls.items() if k not in path and any(c.func.id in path for c in cs)}:
+        path |= grown
+    seen |= path
+    bad += [f"{f}:{k}" for k in path if "competitor_videos" in ast.get_source_segment(src, fns[k])]
+sys.exit(f"reads competitor_videos: {bad}" if bad else 0 if {"vidiq", "main"} <= seen else f"call path not found: {seen}")
+EOF
 for j in mcp/agents/*.json; do
   w=${j%.json}
   for x in tools input-re prompt limits; do [ -f "$w.$x" ] || fail "$j lacks $w.$x"; done
@@ -54,8 +73,7 @@ done
 # a valid query does reach a tool-holding worker, with only its tools
 printf 'cursor ai editor\nrust async runtime\n' | run enrich > /dev/null || fail "enrich refused clean queries"
 grep -qx -- "$repo/mcp/agents/enrich.json" "$t/args" || fail "enrich ran without its MCP config"
-grep -qx -- 'mcp__vidiq__vidiq_keyword_research,mcp__vidiq__vidiq_outliers' "$t/args" \
-  || fail "enrich allowed tools wrong"
+grep -qx -- 'mcp__vidiq__vidiq_keyword_research' "$t/args" || fail "enrich allowed tools wrong"
 
 grep -qx -- "$repo/mcp/agents/enrich.prompt" "$t/args" || fail "enrich ran without its system prompt"
 [ "$(grep -A1 -x -- '--max-turns' "$t/args" | tail -1)" = 8 ] || fail "enrich max turns not from enrich.limits"

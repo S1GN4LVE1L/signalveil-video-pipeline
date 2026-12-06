@@ -2,10 +2,11 @@
 """Competitor watch (plan Phase 1 step 8): Competitor videos of the Competitors in $SV_CONFIG_DIR/competitors.txt into competitor_videos.
 Daily: each channel's free RSS feed (latest ~15 uploads, no quota). On first add and then weekly: the full upload history
 through the Data API (channels.list for the uploads playlist, cached; playlistItems.list pages; videos.list for views),
-1 unit per call, counted as youtube_units in api_calls. Titles are third-party text: stored for plain code and tool-less
-passes only. Run by bin/feed-opportunities.sh before bin/opportunities.py. Env: see lib/svdb.py; SV_CONFIG_DIR, SV_SCORING.
+1 unit per call, counted as youtube_units in api_calls. A history cut off at max_pages opens an Attention item for that
+Competitor (resolved by the next complete one). Each run then stores each Competitor's Breakout baseline (median views).
+Titles are third-party text: stored for plain code and tool-less passes only. Run by bin/feed-opportunities.sh before bin/opportunities.py. Env: see lib/svdb.py; SV_CONFIG_DIR, SV_SCORING.
 """
-import datetime, json, os, pathlib, re, sys, urllib.parse
+import datetime, json, os, pathlib, re, statistics, sys, urllib.parse
 import xml.etree.ElementTree as ET  # never fetches external entities; expat >= 2.4.1 bounds entity expansion
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
@@ -63,7 +64,7 @@ def backfill(db, channel, playlist, key):
             return log(f"{channel}: no uploads playlist from channels.list")
         db.execute("UPDATE competitor_channels SET uploads_playlist = ? WHERE channel_id = ?", (playlist, channel))
     ids, token = [], ""
-    for _ in range(CFG["max_pages"]):  # shortcut: max_pages x 50 newest uploads; raise it for channels with more
+    for _ in range(CFG["max_pages"]):  # max_pages x 50 newest uploads; a longer history raises Attention below
         page = api(db, f"playlistItems?part=snippet&maxResults=50&playlistId={playlist}" + (f"&pageToken={token}" if token else ""), key)
         if not isinstance(page, dict):
             return log(f"{channel}: playlistItems.list did not answer")
@@ -77,6 +78,12 @@ def backfill(db, channel, playlist, key):
             break
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", token):
             return log(f"{channel}: odd page token; history incomplete")
+    # pages left after max_pages: say so in Attention instead of truncating silently (reconcile leaves competitor-UC… alone)
+    if token:
+        db.execute("INSERT OR IGNORE INTO attention (slug, message) VALUES (?, ?)", (f"competitor-{channel}",
+                   f"history stopped at {CFG['max_pages'] * 50} Competitor videos (competitors.max_pages); older ones are not counted"))
+    else:
+        db.execute("UPDATE attention SET resolved_at = datetime('now') WHERE slug = ? AND resolved_at IS NULL", (f"competitor-{channel}",))
     for i in range(0, len(ids), 50):
         stats = api(db, f"videos?part=statistics&id={','.join(ids[i:i + 50])}", key)
         for v in (stats or {}).get("items", []):
@@ -110,6 +117,16 @@ def main():
             log(f"{channel}: no YouTube API key; upload history not fetched")
         elif backfill(db, channel, row["uploads_playlist"], key):
             db.execute("UPDATE competitor_channels SET backfilled_at = ? WHERE channel_id = ?", (TODAY, channel))
+    for (channel,) in db.execute("SELECT channel_id FROM competitor_channels").fetchall():
+        baseline(db, channel)
+
+
+def baseline(db, channel):
+    """Breakout baseline: the median views of the Competitor's videos with known views; NULL (with why) when there are none."""
+    views = [v for (v,) in db.execute("SELECT views FROM competitor_videos WHERE channel_id = ? AND views IS NOT NULL", (channel,))]
+    source = f"median views of {len(views)} Competitor videos, {TODAY}" if views else f"no Competitor videos with known views, {TODAY}"
+    db.execute("UPDATE competitor_channels SET median_views = ?, median_source = ? WHERE channel_id = ?",
+               (statistics.median(views) if views else None, source, channel))
 
 
 if __name__ == "__main__":

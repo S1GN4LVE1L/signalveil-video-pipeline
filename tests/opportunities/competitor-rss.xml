@@ -4,9 +4,9 @@
  <entry>
   <yt:videoId>cmpNEW00001</yt:videoId>
   <yt:channelId>UCcompetitor0000000000aa</yt:channelId>
-  <title>Why passkeys beat passwords for devs</title>
+  <title>Passkeys replace passwords in developer tools: what changes</title>
   <published>2026-03-11T15:00:00+00:00</published>
-  <media:group><media:community><media:statistics views="4321"/></media:community></media:group>
+  <media:group><media:community><media:statistics views="9230"/></media:community></media:group>
  </entry>
  <entry>
   <yt:videoId>cmpOLD00001</yt:videoId>
@@ -28,8 +28,14 @@
  </entry>
  <entry>
   <yt:videoId>cmpNEW00003</yt:videoId>
-  <title>MCP servers leak your files</title>
+  <title>MCP servers leak files through prompt injection attacks</title>
   <published>2026-03-12T08:00:00+00:00</published>
   <media:group><media:community><media:statistics views="900"/></media:community></media:group>
+ </entry>
+ <entry>
+  <yt:videoId>cmpNEW00004</yt:videoId>
+  <title>A mechanical keyboard for coding, reviewed</title>
+  <published>2026-03-12T07:00:00+00:00</published>
+  <media:group><media:community><media:statistics views="50000"/></media:community></media:group>
  </entry>
 </feed>
