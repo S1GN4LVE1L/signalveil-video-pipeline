@@ -24,6 +24,22 @@ _Avoid_: Rank, priority
 A group of Opportunities that cover the same underlying story.
 _Avoid_: Duplicate group, thread
 
+**Competitor**:
+Another YouTube channel on the Beat that the Founder watches.
+_Avoid_: Rival, competitor channel, watched channel
+
+**Competitor video**:
+A video published on a Competitor's channel; never a Video, which is always the Channel's own.
+_Avoid_: Upload, competitor post
+
+**Competitor coverage**:
+The Competitor videos on the same story as an Opportunity, published in the recent past.
+_Avoid_: Covered-by-competitor, overlap
+
+**Breakout**:
+How many times more views a video got than its channel's typical video.
+_Avoid_: Outlier score, outlier baseline, virality
+
 **Claim**:
 One factual statement a Script makes, tied to the source that supports it.
 _Avoid_: Fact, assertion
