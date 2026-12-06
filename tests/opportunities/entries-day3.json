@@ -1,0 +1,9 @@
+[
+ {
+  "id": 201,
+  "feed": "DevTools Weekly",
+  "title": "New Rust linter for AI code",
+  "url": "https://devtools.example.com/rust-lint",
+  "excerpt": "A linter."
+ }
+]

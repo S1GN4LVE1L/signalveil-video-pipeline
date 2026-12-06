@@ -12,3 +12,4 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3
       - run: bash tests/invariants_test.sh
       - run: bash tests/reconcile_test.sh
+      - run: bash tests/opportunities_test.sh

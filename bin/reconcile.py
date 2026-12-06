@@ -9,13 +9,11 @@
 3. The `## Attention` section at the top of the daily note lists open problems and items waiting on the Founder.
 Env: VAULT, SV_STATE_DIR (holds opportunities.db), SV_TODAY (YYYY-MM-DD), SV_NOTIFY (command run with the message of each new Attention item).
 """
-import datetime, os, pathlib, re, shutil, sqlite3, subprocess, sys
+import os, pathlib, re, shutil, subprocess, sys
 
-REPO = pathlib.Path(__file__).resolve().parent.parent
-VAULT = pathlib.Path(os.environ.get("VAULT", pathlib.Path.home() / "Documents/Vault"))
-STATE = pathlib.Path(os.environ.get("SV_STATE_DIR") or pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "signalveil")
-DB = STATE / "opportunities.db"
-QUEUE = VAULT / "VideoQueue"
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
+from svdb import QUEUE, TODAY, connect, write_note_section
+
 FOLDERS = ("pending", "approved", "rejected", "ready", "flagged", "published")
 # state waiting on the Founder -> state after approval
 APPROVE = {"proposed": "approved", "judged": "gate1_approved", "gate2_pending": "gate2_approved"}
@@ -33,18 +31,6 @@ def folder_for(state):
     if state == "scheduled":
         return "published"
     return "approved"
-
-
-def connect():
-    DB.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(DB, isolation_level=None)
-    db.row_factory = sqlite3.Row
-    version = db.execute("PRAGMA user_version").fetchone()[0]
-    for f in sorted((REPO / "sql").glob("[0-9][0-9][0-9]_*.sql")):
-        n = int(f.name[:3])
-        if n > version:
-            db.executescript(f.read_text() + f"\nPRAGMA user_version = {n};")
-    return db
 
 
 def attention(db, slug, message, new):
@@ -66,22 +52,16 @@ def rewrite_frontmatter(path, row):
         path.write_text(new)
 
 
-def write_attention_note(db, today):
+def write_attention_note(db):
     problems = db.execute("SELECT slug, message FROM attention WHERE resolved_at IS NULL ORDER BY id").fetchall()
     waiting = db.execute("SELECT slug, state FROM videos WHERE state IN ('proposed','judged','gate2_pending') ORDER BY slug").fetchall()
-    out = ["<!-- attention:start -->", "## Attention", ""]
+    out = ["## Attention", ""]
     out += [f"- ⚠ [[{p['slug']}]]: {p['message']}" for p in problems]
     label = {"proposed": "pick or reject", "judged": "Gate 1", "gate2_pending": "Gate 2"}
     out += [f"- [[{w['slug']}]]: waiting for {label[w['state']]}" for w in waiting]
     if not problems and not waiting:
         out.append("- nothing waiting")
-    out += ["<!-- attention:end -->", ""]
-    note = VAULT / "Feeds" / f"{today}.md"
-    note.parent.mkdir(parents=True, exist_ok=True)
-    old = note.read_text() if note.exists() else ""
-    new = "\n".join(out) + re.sub(r"<!-- attention:start -->.*?<!-- attention:end -->\n?", "", old, flags=re.S)
-    if new != old:  # the Digest appends to this file and Obsidian syncs it: touch it only on change
-        note.write_text(new)
+    write_note_section("attention", out, top=True)
 
 
 def reconcile_item(db, slug, paths, new):
@@ -119,7 +99,6 @@ def rejection_reason(text):
 
 
 def main():
-    today = os.environ.get("SV_TODAY") or datetime.date.today().isoformat()
     db = connect()
     new = []
     files = {}
@@ -146,7 +125,7 @@ def main():
     for a in db.execute("SELECT id, slug, message FROM attention WHERE resolved_at IS NULL").fetchall():
         if (a["slug"], a["message"]) not in open_now:
             db.execute("UPDATE attention SET resolved_at = datetime('now') WHERE id = ?", (a["id"],))
-    write_attention_note(db, today)
+    write_attention_note(db)
     db.execute("COMMIT")
     notify = os.environ.get("SV_NOTIFY", "notify-send")
     for msg in new:

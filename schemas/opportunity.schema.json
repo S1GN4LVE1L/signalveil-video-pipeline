@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["entry_ids","working_title","pillar","pillar_fit","claims","search_queries","source_urls","is_release_claim","format_hint","security_angle","risk_flags"],
+  "properties": {
+    "entry_ids":      {"type":"array","items":{"type":"integer"},"minItems":1},
+    "working_title":  {"type":"string","maxLength":90},
+    "pillar":         {"enum":["A_builds","B_breaks","C_business","D_signals"]},
+    "pillar_fit":     {"type":"integer","minimum":0,"maximum":10},
+    "topic_tags":     {"type":"array","items":{"enum":["post_training","interp_alignment","agents_tools","evals","open_weights","inference_systems","applied_llm","prompt_injection","mcp_security","agent_ops","automation_roi"]},"maxItems":4},
+    "claims":         {"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,"required":["text","entry_id"],"properties":{"text":{"type":"string","maxLength":200},"entry_id":{"type":"integer"}}}},
+    "is_release_claim":{"type":"boolean"},
+    "source_urls":    {"type":"array","items":{"type":"string","format":"uri","pattern":"^https://"},"maxItems":6},
+    "search_queries": {"type":"array","items":{"type":"string","pattern":"^[A-Za-z0-9 .+#-]{3,60}$"},"maxItems":3},
+    "format_hint":    {"enum":["red_team_demo","build_walkthrough","incident_breakdown","signals_segment","short_only","skip"]},
+    "security_angle": {"type":"string","maxLength":200},
+    "proprietary_hook":{"type":"string","maxLength":200},
+    "visual_potential":{"type":"integer","minimum":0,"maximum":10},
+    "risk_flags":     {"type":"array","items":{"enum":["legal","likeness","trademark","unverified","vendor_pr","paywalled","sensitive_advice","none"]}}
+  }
+}

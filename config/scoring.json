@@ -1,0 +1,10 @@
+{
+  "changed": "2026-12-06: Doc §B.8 weights as written; YouTube top-result views added as a fifth demand signal (spec story 6)",
+  "threshold": 70,
+  "show_top": 5,
+  "weights": {"pillar_fit": 35, "demand": 25, "novelty": 15, "visual_potential": 15, "proof": 10},
+  "log_full_at": {"hn_points": 500, "gh_stars_7d": 300, "yt_top_views": 1000000},
+  "same_cluster_jaccard": 0.6,
+  "novelty_days": 30,
+  "youtube_search_per_day": 90
+}

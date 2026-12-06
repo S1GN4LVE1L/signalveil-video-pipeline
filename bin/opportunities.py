@@ -1,0 +1,398 @@
+#!/usr/bin/env python3
+"""Today's Digest entries -> scored Opportunities (plan Phase 1, Doc §B.2-§B.8). Run by bin/feed-opportunities.sh.
+
+1. extract: the tool-less `bin/sv-claude opportunities` pass reads the entries inside <feed_items>; its reply must be
+   records valid against schemas/opportunity.schema.json whose entry_ids and source URLs appear in the entries.
+   An invalid reply is retried once; records still invalid are dropped and logged. A record whose source URL is
+   already stored is the same story: no new row.
+2. cluster: word-bigram Jaccard over title + claims against the last 30 days; >= threshold joins that Cluster.
+3. enrich: free demand signals (Hacker News, GitHub stars in 7 days, YouTube search). Off-Beat records get no
+   requests. A signal that can't be had is stored as null with the reason, never 0.
+4. score: Doc §B.8 formula with weights from config/scoring.json; off-Beat scores 0.
+5. note: the best of each new Cluster scoring >= threshold (top N a day) becomes a `proposed` Video with a file in
+   VideoQueue/pending/; the daily note's Opportunities section lists the day's.
+Env: see lib/svdb.py; SV_CONFIG_DIR (credential files, holds youtube-api). HTTP goes through curl.
+"""
+import datetime, hashlib, json, math, os, pathlib, re, subprocess, sys, urllib.parse
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
+from svdb import QUEUE, REPO, STATE, TODAY, connect, write_note_section
+
+CFG = json.loads((REPO / "config/scoring.json").read_text())
+SCHEMA = json.loads((REPO / "schemas/opportunity.schema.json").read_text())
+CONFIG_DIR = pathlib.Path(os.environ.get("SV_CONFIG_DIR") or pathlib.Path.home() / ".config/signalveil")
+# shortcut: a fixed list stands in for "the vendor's own site"; extend when release claims from other hosts show up
+PRIMARY_HOSTS = ("github.com", "gitlab.com", "pypi.org", "npmjs.com", "huggingface.co", "arxiv.org")
+
+
+def log(msg):
+    print(f"opportunities: {msg}", file=sys.stderr)
+
+
+def day_offset(days):
+    return (datetime.date.fromisoformat(TODAY) + datetime.timedelta(days=days)).isoformat()
+
+
+def canonical(url):
+    """Lower-case scheme and host, no www., no utm_* parameters, fragment or trailing slash."""
+    u = urllib.parse.urlsplit(url.strip())
+    host = (u.hostname or "").removeprefix("www.") + (f":{u.port}" if u.port else "")
+    query = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=True) if not k.lower().startswith("utm_")])
+    return urllib.parse.urlunsplit((u.scheme.lower(), host, u.path.rstrip("/"), query, ""))
+
+
+def clean(text):
+    """Model text on one line, unable to open a wikilink or end a note section."""
+    return re.sub(r"\s+", " ", str(text)).replace("<!--", "").replace("[[", "[").replace("]]", "]").strip()
+
+
+# --- schema: the subset of JSON Schema the Doc's schema uses; anything else is refused so nothing goes unchecked
+KEYWORDS = {"$schema", "type", "additionalProperties", "required", "properties", "items", "minItems", "maxItems",
+            "maxLength", "enum", "minimum", "maximum", "pattern", "format"}
+TYPES = {"object": dict, "array": list, "string": str, "boolean": bool}
+
+
+def check_keywords(s):
+    unknown = set(s) - KEYWORDS
+    if unknown or s.get("format", "uri") != "uri":
+        sys.exit(f"opportunities: schema uses keywords this validator does not check: {sorted(unknown) or s['format']}")
+    for sub in [*s.get("properties", {}).values(), *([s["items"]] if "items" in s else [])]:
+        check_keywords(sub)
+
+
+def schema_errors(s, v, path="record"):
+    t = s.get("type")
+    if t == "integer":
+        ok = isinstance(v, int) and not isinstance(v, bool)
+    else:
+        ok = t is None or isinstance(v, TYPES[t])
+    if not ok:
+        return [f"{path} is not a {t}"]
+    out = []
+    if "enum" in s and (isinstance(v, bool) or v not in s["enum"]):
+        out.append(f"{path} is not one of {s['enum']}")
+    if isinstance(v, str):
+        if len(v) > s.get("maxLength", math.inf):
+            out.append(f"{path} is longer than {s['maxLength']}")
+        # JSON Schema patterns are unanchored searches; a final $ must not accept a trailing newline as Python's does
+        if "pattern" in s and not re.search(re.sub(r"(?<!\\)\$$", r"\\Z", s["pattern"]), v):
+            out.append(f"{path} does not match {s['pattern']}")
+        if s.get("format") == "uri":
+            u = urllib.parse.urlsplit(v)
+            if not (u.scheme and u.netloc) or re.search(r"[\s\x00-\x1f\"<>]", v):
+                out.append(f"{path} is not a URI")
+    if isinstance(v, int) and not isinstance(v, bool):
+        if v < s.get("minimum", -math.inf) or v > s.get("maximum", math.inf):
+            out.append(f"{path} is outside {s.get('minimum')}..{s.get('maximum')}")
+    if isinstance(v, list):
+        if not s.get("minItems", 0) <= len(v) <= s.get("maxItems", math.inf):
+            out.append(f"{path} has {len(v)} items")
+        for i, x in enumerate(v):
+            out += schema_errors(s.get("items", {}), x, f"{path}/{i}")
+    if isinstance(v, dict):
+        out += [f"{path} lacks {k}" for k in s.get("required", []) if k not in v]
+        props = s.get("properties", {})
+        if s.get("additionalProperties") is False:
+            out += [f"{path} has additional property {k!r}" for k in v if k not in props]
+        for k, sub in props.items():
+            if k in v:
+                out += schema_errors(sub, v[k], f"{k}" if path == "record" else f"{path}/{k}")
+    return out
+
+
+def record_errors(rec, entries):
+    """entries: {entry id: canonical URL} of today's Digest entries."""
+    errs = schema_errors(SCHEMA, rec)
+    if errs:
+        return errs
+    ids = set(rec["entry_ids"])
+    errs += [f"entry_id {i} is not in the entries" for i in sorted(ids - set(entries))]
+    errs += [f"claim entry_id {c['entry_id']} is not one of the record's entry_ids" for c in rec["claims"] if c["entry_id"] not in ids]
+    urls = set(entries.values())
+    errs += [f"source URL {u} is not in the entries" for u in rec["source_urls"] if canonical(u) not in urls]
+    return errs
+
+
+# --- 1. extract
+def model_input(items):
+    # JSON never has '<' outside strings, so escaping it keeps any item from closing <feed_items>
+    data = json.dumps(items, ensure_ascii=False).replace("<", "\\u003c")
+    return (f"{(REPO / 'prompts/opportunity.md').read_text()}\nSchema:\n{json.dumps(SCHEMA, indent=1)}\n"
+            f"<feed_items>\n{data}\n</feed_items>\n")
+
+
+def ask_model(text):
+    r = subprocess.run([str(REPO / "bin/sv-claude"), "opportunities"], input=text, capture_output=True, text=True)
+    if r.returncode:
+        raise ValueError(f"sv-claude exited {r.returncode}: {r.stderr.strip()[:300]}")
+    reply = r.stdout.strip()
+    if m := re.fullmatch(r"```(?:json)?\n(.*)\n```", reply, re.S):
+        reply = m.group(1)
+    recs = json.loads(reply)
+    if not isinstance(recs, list):
+        raise ValueError("reply is not a JSON array")
+    return recs
+
+
+def extract(db):
+    path = STATE / "entries" / f"{TODAY}.json"
+    if not path.exists():
+        log(f"no entries file {path}; nothing to do")
+        return
+    items = json.loads(path.read_text())
+    entries = {e["id"]: canonical(e["url"]) for e in items if isinstance(e.get("id"), int) and isinstance(e.get("url"), str)}
+    text, recs, bad = model_input(items), None, {}
+    for attempt in (1, 2):
+        try:
+            recs = ask_model(text)
+        except ValueError as e:
+            log(f"attempt {attempt}: unusable reply ({e})")
+            continue
+        bad = {i: errs for i, r in enumerate(recs) if (errs := record_errors(r, entries))}
+        if not bad or attempt == 2:
+            break
+        log(f"attempt 1: {len(bad)} invalid records; retrying once")
+    if recs is None:
+        sys.exit("opportunities: no usable reply after one retry")
+    for i, errs in bad.items():
+        title = recs[i].get("working_title") if isinstance(recs[i], dict) else None
+        log(f"dropped record {i} ({title!r}): {'; '.join(errs)}")
+    db.execute("BEGIN IMMEDIATE")
+    for i, rec in enumerate(recs):
+        if i in bad:
+            continue
+        urls = list(dict.fromkeys(canonical(u) for u in rec["source_urls"]))
+        if any(db.execute("SELECT 1 FROM seen_urls WHERE canonical_url = ?", (u,)).fetchone() for u in urls):
+            continue  # a story already stored: one row per URL
+        seed = urls[0] if urls else "entries:" + ",".join(map(str, sorted(rec["entry_ids"])))
+        opp_id = hashlib.sha256(seed.encode()).hexdigest()[:16]
+        db.execute("INSERT OR IGNORE INTO opportunities (opp_id, entry_ids, record, first_seen, updated_at) VALUES (?, ?, ?, ?, datetime('now'))",
+                   (opp_id, json.dumps(rec["entry_ids"]), json.dumps(rec), TODAY))
+        db.executemany("INSERT OR IGNORE INTO seen_urls VALUES (?, ?, ?)", [(u, TODAY, opp_id) for u in urls])
+    db.execute("COMMIT")
+
+
+# --- 2. cluster (and novelty)
+def shingles(rec):
+    words = re.findall(r"[a-z0-9]+", " ".join([rec["working_title"], *(c["text"] for c in rec["claims"])]).lower())
+    return set(zip(words, words[1:])) or set(words)
+
+
+def jaccard(a, b):
+    return len(a & b) / len(a | b) if a | b else 0.0
+
+
+def recent(db):
+    """(opp_id, cluster_id, first_seen, shingles) of the last novelty_days days."""
+    rows = db.execute("SELECT opp_id, cluster_id, first_seen, record FROM opportunities WHERE first_seen >= ?",
+                      (day_offset(-CFG["novelty_days"]),)).fetchall()
+    return [(r["opp_id"], r["cluster_id"], r["first_seen"], shingles(json.loads(r["record"]))) for r in rows]
+
+
+def cluster(db):
+    # shortcut: exact Jaccard over every recent row; MinHash/LSH only approximates this and pays off past ~50k rows
+    for r in db.execute("SELECT opp_id, record FROM opportunities WHERE cluster_id IS NULL ORDER BY rowid").fetchall():
+        mine = shingles(json.loads(r["record"]))
+        best = max(((jaccard(mine, s), c) for o, c, _, s in recent(db) if c and o != r["opp_id"]), default=(0.0, None))
+        cluster_id = best[1] if best[0] >= CFG["same_cluster_jaccard"] else r["opp_id"]
+        db.execute("UPDATE opportunities SET cluster_id = ? WHERE opp_id = ?", (cluster_id, r["opp_id"]))
+
+
+def novelty(db, row):
+    """1 - max similarity to the last 30 days, not counting itself or today's members of its own Cluster."""
+    mine = shingles(json.loads(row["record"]))
+    sims = [jaccard(mine, s) for o, c, seen, s in recent(db)
+            if o != row["opp_id"] and not (c == row["cluster_id"] and seen == TODAY)]
+    return round(1 - max(sims, default=0.0), 3)
+
+
+# --- 3. enrich: free demand signals
+def get(url, headers=()):
+    """GET through curl (URL and headers on stdin, so keys stay out of the process list); parsed JSON or None."""
+    cfg = f'url = "{url}"\n' + "".join(f'header = "{h}"\n' for h in headers)
+    r = subprocess.run(["curl", "-sS", "--fail", "--max-time", "20", "-K", "-"], input=cfg, capture_output=True, text=True)
+    if r.returncode:
+        return None
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return None
+
+
+def hn_points(urls):
+    if not urls:
+        return None, "no source URL"
+    answers = [get("https://hn.algolia.com/api/v1/search?tags=story&restrictSearchableAttributes=url&query="
+                   + urllib.parse.quote(u.split("://", 1)[1], safe="")) for u in urls]
+    points = [max((h.get("points") or 0 for h in a.get("hits", [])), default=0) for a in answers if isinstance(a, dict)]
+    if not points:
+        return None, "hn.algolia.com: no answer"
+    return max(points), f"hn.algolia.com: top story points over {len(points)} of {len(urls)} source URLs"
+
+
+def gh_stars_7d(urls):
+    repos = [m.groups() for u in urls if (m := re.match(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$", u))]
+    if not repos:
+        return None, "no GitHub repo in the sources"
+    owner, name = repos[0]
+    api = f"https://api.github.com/repos/{owner}/{name}"
+    info = get(api)
+    if not isinstance(info, dict) or not isinstance(info.get("stargazers_count"), int):
+        return None, "api.github.com: no answer"
+    cutoff, count, last = day_offset(-7), 0, math.ceil(info["stargazers_count"] / 100)
+    # shortcut: reads at most the 3 newest pages (300 stars, the score's full mark); GitHub refuses pages past 400
+    for page in range(last, max(last - 3, 0), -1):
+        stars = get(f"{api}/stargazers?per_page=100&page={page}", ["Accept: application/vnd.github.star+json"])
+        if not isinstance(stars, list):
+            return None, "api.github.com: no answer"
+        recent_stars = [s for s in stars if str(s.get("starred_at", ""))[:10] >= cutoff]
+        count += len(recent_stars)
+        if len(recent_stars) < len(stars):
+            break
+    return count, f"api.github.com: stars on {owner}/{name} since {cutoff}"
+
+
+def yt_top_views(db, queries):
+    if not queries:
+        return None, "no search phrase", None
+    key_file = CONFIG_DIR / "youtube-api"
+    if not key_file.exists():
+        return None, "no YouTube API key", None
+    cap = CFG["youtube_search_per_day"]
+    used = db.execute("SELECT n FROM api_calls WHERE day = ? AND api = 'youtube_search'", (TODAY,)).fetchone()
+    if used and used["n"] >= cap:
+        return None, f"YouTube daily cap reached ({cap} searches)", None
+    db.execute("INSERT INTO api_calls (day, api, n) VALUES (?, 'youtube_search', 1) ON CONFLICT DO UPDATE SET n = n + 1", (TODAY,))
+    key = urllib.parse.quote(key_file.read_text().strip(), safe="")
+    found = get("https://www.googleapis.com/youtube/v3/search?part=id&type=video&maxResults=5&q="
+                + urllib.parse.quote(queries[0], safe="") + f"&key={key}")
+    if not isinstance(found, dict):
+        return None, "YouTube search.list: no answer", None
+    ids = [i["id"]["videoId"] for i in found.get("items", []) if re.fullmatch(r"[A-Za-z0-9_-]{6,20}", str(i.get("id", {}).get("videoId", "")))]
+    results = found.get("pageInfo", {}).get("totalResults")
+    if not ids:
+        return 0, f"YouTube search for {queries[0]!r}: no videos", results
+    stats = get(f"https://www.googleapis.com/youtube/v3/videos?part=statistics&id={','.join(ids)}&key={key}")
+    if not isinstance(stats, dict):
+        return None, "YouTube videos.list: no answer", results
+    views = [int(v["statistics"]["viewCount"]) for v in stats.get("items", []) if str(v.get("statistics", {}).get("viewCount", "")).isdigit()]
+    return max(views, default=0), f"YouTube search for {queries[0]!r}: most-viewed of the top {len(ids)}", results
+
+
+def off_beat(rec):
+    return rec["format_hint"] == "skip"  # the prompt's only "outside the Beat" marker
+
+
+def enrich(db):
+    rows = db.execute("SELECT opp_id, record FROM opportunities WHERE demand_signals IS NULL AND score IS NULL").fetchall()
+    for r in sorted(rows, key=lambda r: -json.loads(r["record"])["pillar_fit"]):
+        rec = json.loads(r["record"])
+        if off_beat(rec):
+            continue
+        urls = list(dict.fromkeys(canonical(u) for u in rec["source_urls"]))
+        signals = {}
+        for name, (value, source) in (("hn_points", hn_points(urls)), ("gh_stars_7d", gh_stars_7d(urls))):
+            signals[name] = {"value": value, "source": source}
+        value, source, results = yt_top_views(db, rec["search_queries"])
+        signals["yt_top_views"] = {"value": value, "source": source, "results": results}
+        db.execute("UPDATE opportunities SET demand_signals = ?, updated_at = datetime('now') WHERE opp_id = ?", (json.dumps(signals), r["opp_id"]))
+
+
+# --- 4. score (Doc §B.8)
+def domain(url):
+    host = urllib.parse.urlsplit(url).hostname or ""
+    return ".".join(host.split(".")[-2:])  # shortcut: last two labels; wrong for co.uk-style suffixes
+
+
+def score(db):
+    w, full = CFG["weights"], CFG["log_full_at"]
+    for row in db.execute("SELECT * FROM opportunities WHERE score IS NULL").fetchall():
+        rec = json.loads(row["record"])
+        if off_beat(rec):
+            db.execute("UPDATE opportunities SET score = 0.0, score_breakdown = ?, state = 'Archived', updated_at = datetime('now') WHERE opp_id = ?",
+                       (json.dumps({"off_beat": "format_hint skip: outside the Beat, scored 0 without demand checks"}), row["opp_id"]))
+            continue
+        signals = json.loads(row["demand_signals"] or "{}")
+        present = {k: s for k, s in signals.items() if s["value"] is not None and k in full}
+        norm = [min(1.0, math.log10(1 + s["value"]) / math.log10(1 + full[k])) for k, s in present.items()]
+        demand = sum(norm) / len(norm) if norm else None
+        urls = [canonical(u) for u in rec["source_urls"]]
+        domains = {domain(u) for u in urls}
+        primary = any(domain(u) in PRIMARY_HOSTS for u in urls)
+        proof = int(len(domains) >= 2 and (primary or not rec["is_release_claim"]))
+        nov = novelty(db, row)
+        parts = {
+            "pillar_fit": {"value": rec["pillar_fit"], "points": w["pillar_fit"] * rec["pillar_fit"] / 10},
+            "demand": {"value": None if demand is None else round(demand, 3), "points": w["demand"] * (demand or 0),
+                       "from": [s["source"] for s in present.values()],
+                       **({"note": "unknown: no demand signal answered; counts 0 points"} if demand is None else {})},
+            "novelty": {"value": nov, "points": w["novelty"] * nov},
+            "visual_potential": {"value": rec.get("visual_potential", 0), "points": w["visual_potential"] * rec.get("visual_potential", 0) / 10},
+            "proof": {"value": proof, "points": w["proof"] * proof, "note": f"{len(domains)} domains" + (", release claim" if rec["is_release_claim"] else "")},
+        }
+        total = round(sum(p["points"] for p in parts.values()), 1)
+        parts["weights"] = CFG["changed"]
+        db.execute("UPDATE opportunities SET score = ?, score_breakdown = ?, state = ?, updated_at = datetime('now') WHERE opp_id = ?",
+                   (total, json.dumps(parts), "Scored" if total >= CFG["threshold"] else "Idea", row["opp_id"]))
+
+
+# --- 5. proposed Videos and the daily note
+def slug_for(rec, opp_id):
+    return (re.sub(r"[^a-z0-9]+", "-", rec["working_title"].lower()).strip("-")[:50].strip("-") or "opportunity") + "-" + opp_id[:6]
+
+
+def pending_file(row, slug):
+    rec, parts = json.loads(row["record"]), json.loads(row["score_breakdown"])
+    lines = ["---", f"title: {json.dumps(clean(rec['working_title']))}", f"opp_id: {row['opp_id']}", f"score: {row['score']}", "state: proposed", "---",
+             f"# {clean(rec['working_title'])}", "",
+             f"Opportunity score {row['score']}: " + ", ".join(f"{k.replace('_', ' ')} {round(p['points'], 1)}" for k, p in parts.items() if isinstance(p, dict)), "",
+             "## Claims", *(f"- {clean(c['text'])}" for c in rec["claims"]), "",
+             "## Sources", *(f"- {u}" for u in rec["source_urls"]), "",
+             f"Security angle: {clean(rec['security_angle'])}", "",
+             "Move this file to approved/ to pick it, or to rejected/ to reject it (add a one-word `reason:` line if you like).", ""]
+    return "\n".join(lines)
+
+
+def show(db):
+    today = db.execute("SELECT o.*, v.slug FROM opportunities o JOIN videos v ON v.opp_id = o.opp_id WHERE o.first_seen = ? ORDER BY o.score DESC", (TODAY,)).fetchall()
+    room = CFG["show_top"] - len(today)
+    candidates = db.execute("""SELECT * FROM opportunities o WHERE first_seen = ? AND score >= ? AND NOT EXISTS
+        (SELECT 1 FROM videos v JOIN opportunities o2 ON o2.opp_id = v.opp_id WHERE o2.cluster_id = o.cluster_id)
+        ORDER BY score DESC""", (TODAY, CFG["threshold"])).fetchall()
+    clusters = set()
+    for row in candidates:
+        if room <= 0 or row["cluster_id"] in clusters:
+            continue
+        clusters.add(row["cluster_id"])
+        room -= 1
+        slug = slug_for(json.loads(row["record"]), row["opp_id"])
+        db.execute("INSERT OR IGNORE INTO videos (slug, state, opp_id) VALUES (?, 'proposed', ?)", (slug, row["opp_id"]))
+    # files after rows; a row whose file never got written (crash in between) gets it on the next run
+    for row in db.execute("SELECT o.*, v.slug FROM opportunities o JOIN videos v ON v.opp_id = o.opp_id WHERE v.state = 'proposed' AND v.folder IS NULL").fetchall():
+        if not list(QUEUE.glob(f"*/{row['slug']}.md")):
+            f = QUEUE / "pending" / f"{row['slug']}.md"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(pending_file(row, row["slug"]))
+    shown = db.execute("SELECT o.*, v.slug FROM opportunities o JOIN videos v ON v.opp_id = o.opp_id WHERE o.first_seen = ? ORDER BY o.score DESC", (TODAY,)).fetchall()
+    out = ["## Opportunities", ""]
+    for n, row in enumerate(shown, 1):
+        rec = json.loads(row["record"])
+        links = ", ".join(f"[{urllib.parse.urlsplit(u).hostname}]({u})" for u in rec["source_urls"])
+        out.append(f"{n}. **{row['score']:.0f}** [[{row['slug']}]] {clean(rec['working_title'])} · {rec['pillar']} · {links}")
+    if not shown:
+        out.append(f"- none scored {CFG['threshold']} or more today")
+    write_note_section("opportunities", out)
+
+
+def main():
+    check_keywords(SCHEMA)
+    db = connect()
+    extract(db)
+    cluster(db)
+    enrich(db)
+    score(db)
+    show(db)
+
+
+if __name__ == "__main__":
+    main()

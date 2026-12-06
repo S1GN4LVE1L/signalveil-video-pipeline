@@ -1,0 +1,29 @@
+[
+ {
+  "entry_ids": [
+   201
+  ],
+  "working_title": "A Rust linter for AI written code",
+  "pillar": "A_builds",
+  "pillar_fit": 6,
+  "visual_potential": 6,
+  "claims": [
+   {
+    "text": "A Rust linter for AI code shipped",
+    "entry_id": 201
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://devtools.example.com/rust-lint"
+  ],
+  "search_queries": [
+   "rust ai linter"
+  ],
+  "format_hint": "build_walkthrough",
+  "security_angle": "Harden the file server.",
+  "risk_flags": [
+   "none"
+  ]
+ }
+]
