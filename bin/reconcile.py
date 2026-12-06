@@ -7,13 +7,14 @@
 2. Every other file is moved to the folder its state maps to, and its frontmatter `state`,
    `rejection_reason` and `updated` are rewritten from the DB.
 3. The `## Attention` section at the top of the daily note lists open problems and items waiting on the Founder.
-Env: VAULT, SV_DB, SV_TODAY (YYYY-MM-DD), SV_NOTIFY (command run with the message of each new Attention item).
+Env: VAULT, SV_STATE_DIR (holds opportunities.db), SV_TODAY (YYYY-MM-DD), SV_NOTIFY (command run with the message of each new Attention item).
 """
 import datetime, os, pathlib, re, shutil, sqlite3, subprocess, sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 VAULT = pathlib.Path(os.environ.get("VAULT", pathlib.Path.home() / "Documents/Vault"))
-DB = pathlib.Path(os.environ.get("SV_DB", pathlib.Path(os.environ.get("XDG_STATE_HOME", pathlib.Path.home() / ".local/state")) / "signalveil/opportunities.db"))
+STATE = pathlib.Path(os.environ.get("SV_STATE_DIR") or pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "signalveil")
+DB = STATE / "opportunities.db"
 QUEUE = VAULT / "VideoQueue"
 FOLDERS = ("pending", "approved", "rejected", "ready", "flagged", "published")
 # state waiting on the Founder -> state after approval

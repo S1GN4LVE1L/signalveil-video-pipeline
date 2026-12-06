@@ -64,6 +64,10 @@ _Avoid_: Metadata, thumbnail set
 
 ## Gates and people
 
+**Pick**:
+The Founder's choice of a shown Opportunity, made by moving it to `approved/`; it starts that Opportunity's Video.
+_Avoid_: Selection, approval (reserved for the Gates)
+
 **Gate 1**:
 The founder's approval of a Script, after fact checks.
 _Avoid_: Script review
@@ -81,7 +85,7 @@ The one person who approves at both Gates and owns the channel.
 _Avoid_: User, creator, admin
 
 **Rejection reason**:
-The optional one-word cause the Founder gives when moving an Opportunity or Script to `rejected/` (e.g. boring, wrong, covered).
+The optional one-word cause the Founder gives when moving an Opportunity, a Script or a Video at Gate 2 to `rejected/` (e.g. boring, wrong, covered).
 _Avoid_: Feedback, note
 
 **Attention**:

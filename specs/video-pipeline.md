@@ -95,7 +95,7 @@ A daily pipeline that turns the Digest into scored Opportunities on the Beat, le
   - *Distribution*: no model, no MCP; the only holder of the YouTube upload token; uploads private + `publishAt`.
   - *Reconcile*: reads folder moves, applies them to the database, advances stages, writes Attention and notifications.
 - **ADRs in force**: 0001 feed text never reaches tool-holding agents (comments included); 0002 SQLite owns state, files are views, folder moves are input; 0003 AI voiceover instead of the Founder's voice, with disclosure and the original-material rule; 0004 publishing via direct platform APIs from one Distribution worker.
-- **State model** (SQLite, `opportunities.db`): Opportunities (with Cluster, score components and their sources), Claims, Scripts, Videos (kind `short` for v1; `long`/Clip later), Shots, credit spend log, competitor videos, rejection reasons, Attention items. Each Video moves through: approved → scripted → judged → gate1_approved → producing → checked → assembled → gate2_pending → gate2_approved → scheduled (plus failed/flagged/rejected).
+- **State model** (SQLite, `$SV_STATE_DIR/opportunities.db`; `SV_STATE_DIR` defaults to `$XDG_STATE_HOME/signalveil`): Opportunities (with Cluster, score components and their sources), Claims, Scripts, Videos (kind `short` for v1; `long`/Clip later), Shots, credit spend log, competitor videos, rejection reasons, Attention items. An Opportunity shown to the Founder waits as `proposed` until its Pick (→ approved) or rejection; each Video then moves through: approved → scripted → judged → gate1_approved → producing → checked → assembled → gate2_pending → gate2_approved → scheduled (plus failed/flagged/rejected).
 - **Vault layout**: queue folders per stage (`pending/`, `approved/`, `rejected/`, `ready/`, `flagged/`, `published/`) holding Markdown only; frontmatter is rewritten from the database. Media lives on the second drive per Video slug.
 - **Schedule**: Digest 06:30 (existing); Opportunities 06:45; reconcile every 15 minutes 07:00–23:00; nightly backup and retention cleanup.
 - **Caps (starting values, config)**: vidIQ 60/day with a 300-credit floor; Higgsfield 120 per Short, 400/day, 1,500/month; max 3 attempts per Shot.
@@ -121,6 +121,6 @@ A daily pipeline that turns the Digest into scored Opportunities on the Beat, le
 
 ## Further Notes
 
-- The plan with all grill decisions lives in the repo's plans folder; the glossary defines Digest, Opportunity, Cluster, Claim, Script, Video, Short, Clip, Shot, Packaging, Gate 1, Gate 2, Founder, Attention, Roundup, Recording, Rejection reason, Beat, Opportunity score and Channel.
+- The plan with all grill decisions lives in the repo's plans folder; the glossary defines Digest, Opportunity, Cluster, Claim, Script, Video, Short, Clip, Shot, Packaging, Gate 1, Gate 2, Pick, Founder, Attention, Roundup, Recording, Rejection reason, Beat, Opportunity score and Channel.
 - Build in the plan's phase order; the security phase (no Miniflux key, per-worker tool lists, invariant tests) must land before any stage that spends credits.
 - Credit and timing figures are estimates until measured (whisper-bench, first real Short).

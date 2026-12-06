@@ -4,11 +4,11 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
-export VAULT=$t/vault SV_DB=$t/state.db SV_TODAY=2026-01-02 SV_NOTIFY=$t/notify
+export VAULT=$t/vault SV_STATE_DIR=$t/state SV_TODAY=2026-01-02 SV_NOTIFY=$t/notify
 printf '#!/bin/sh\necho "$2" >> "%s/notified"\n' "$t" > "$t/notify"; chmod +x "$t/notify"
 q=$VAULT/VideoQueue note=$VAULT/Feeds/2026-01-02.md
 run() { "$repo/bin/reconcile.py" 2> "$t/err" || { cat "$t/err"; fail "reconcile exited non-zero"; }; }
-sql() { sqlite3 "$SV_DB" "$1"; }
+sql() { sqlite3 "$SV_STATE_DIR/opportunities.db" "$1"; }
 fm() { sed -n '/^---$/,/^---$/p' "$1"; }
 
 # fixture: digest note exists, three proposed Opportunities, one Video at Gate 1, one mid-production
