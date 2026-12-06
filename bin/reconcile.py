@@ -36,7 +36,7 @@ def folder_for(state):
 
 def connect():
     DB.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(DB)
+    db = sqlite3.connect(DB, isolation_level=None)
     db.row_factory = sqlite3.Row
     version = db.execute("PRAGMA user_version").fetchone()[0]
     for f in sorted((REPO / "sql").glob("[0-9][0-9][0-9]_*.sql")):
@@ -58,7 +58,7 @@ def rewrite_frontmatter(path, row):
     m = re.match(r"---\n(.*?)\n---\n", text, re.S)
     lines, body = (m.group(1).split("\n"), text[m.end():]) if m else ([], text)
     owned = {"state": row["state"], "rejection_reason": row["rejection_reason"], "updated": row["updated_at"]}
-    lines = [l for l in lines if l.split(":", 1)[0].strip() not in owned]
+    lines = [l for l in lines if not (m := re.match(r"(\w+):", l)) or m.group(1) not in owned]  # top-level keys only
     lines += [f"{k}: {v}" for k, v in owned.items() if v is not None]
     new = "---\n" + "\n".join(lines) + "\n---\n" + body
     if new != text:
@@ -77,55 +77,74 @@ def write_attention_note(db, today):
     out += ["<!-- attention:end -->", ""]
     note = VAULT / "Feeds" / f"{today}.md"
     note.parent.mkdir(parents=True, exist_ok=True)
-    text = note.read_text() if note.exists() else ""
-    text = re.sub(r"<!-- attention:start -->.*?<!-- attention:end -->\n?", "", text, flags=re.S)
-    note.write_text("\n".join(out) + text)
+    old = note.read_text() if note.exists() else ""
+    new = "\n".join(out) + re.sub(r"<!-- attention:start -->.*?<!-- attention:end -->\n?", "", old, flags=re.S)
+    if new != old:  # the Digest appends to this file and Obsidian syncs it: touch it only on change
+        note.write_text(new)
+
+
+def reconcile_item(db, slug, paths, new):
+    """Applies one file; returns the open Attention message for it, or None. File moves come last."""
+    row = db.execute("SELECT * FROM videos WHERE slug = ?", (slug,)).fetchone()
+    if row is None:
+        return attention(db, slug, "file in the queue has no record; left where it is", new)
+    if len(paths) > 1:
+        return attention(db, slug, "file is in more than one queue folder; left where it is", new)
+    path, folder = paths[0], paths[0].parent.name
+    if row["folder"] is not None and folder != row["folder"]:  # moved by the Founder
+        if row["state"] in APPROVE and folder == "approved":
+            db.execute("UPDATE videos SET state = ?, updated_at = datetime('now') WHERE slug = ?", (APPROVE[row["state"]], slug))
+        elif row["state"] in APPROVE and folder == "rejected":
+            db.execute("UPDATE videos SET state = 'rejected', rejection_reason = ?, updated_at = datetime('now') WHERE slug = ?",
+                       (rejection_reason(path.read_text()), slug))
+        else:
+            return attention(db, slug, f"moved to {folder}/ while {row['state']}; only items waiting on you can be approved or rejected. Move it back to {row['folder']}/", new)
+        row = db.execute("SELECT * FROM videos WHERE slug = ?", (slug,)).fetchone()
+    rewrite_frontmatter(path, row)
+    target = QUEUE / folder_for(row["state"]) / path.name
+    db.execute("UPDATE videos SET folder = ? WHERE slug = ?", (target.parent.name, slug))
+    if target != path:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(path, target)
+    return None
+
+
+def rejection_reason(text):
+    """The Founder's last `reason:` line, if it is one word (glossary); anything else is ignored."""
+    lines = re.findall(r"^reason:[ \t]*(.*?)\s*$", text, re.M)
+    return lines[-1].lower() if lines and re.fullmatch(r"[A-Za-z][A-Za-z-]{0,30}", lines[-1]) else None
 
 
 def main():
     today = os.environ.get("SV_TODAY") or datetime.date.today().isoformat()
     db = connect()
-    new, seen = [], set()
+    new = []
     files = {}
     for folder in FOLDERS:
         for f in sorted((QUEUE / folder).glob("*.md")):
             files.setdefault(f.stem, []).append(f)
-    with db:
-        open_now = set()
-        for slug, paths in files.items():
-            row = db.execute("SELECT * FROM videos WHERE slug = ?", (slug,)).fetchone()
-            if row is None:
-                open_now.add((slug, attention(db, slug, "file in the queue has no record; left where it is", new)))
-                continue
-            seen.add(slug)
-            if len(paths) > 1:
-                open_now.add((slug, attention(db, slug, "file is in more than one queue folder; left where it is", new)))
-                continue
-            path, folder = paths[0], paths[0].parent.name
-            if row["folder"] is not None and folder != row["folder"]:  # moved by the Founder
-                if row["state"] in APPROVE and folder == "approved":
-                    db.execute("UPDATE videos SET state = ?, updated_at = datetime('now') WHERE slug = ?", (APPROVE[row["state"]], slug))
-                elif row["state"] in APPROVE and folder == "rejected":
-                    m = re.search(r"^reason:[ \t]*(\S.*?)\s*$", path.read_text(), re.M)
-                    db.execute("UPDATE videos SET state = 'rejected', rejection_reason = ?, updated_at = datetime('now') WHERE slug = ?",
-                               (m.group(1) if m else None, slug))
-                else:
-                    open_now.add((slug, attention(db, slug, f"moved to {folder}/ while {row['state']}; only items waiting on you can be approved or rejected. Move it back to {row['folder']}/", new)))
-                    continue
-                row = db.execute("SELECT * FROM videos WHERE slug = ?", (slug,)).fetchone()
-            target = QUEUE / folder_for(row["state"]) / path.name
-            if target != path:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(path, target)
-            db.execute("UPDATE videos SET folder = ? WHERE slug = ?", (target.parent.name, slug))
-            rewrite_frontmatter(target, row)
-        for row in db.execute("SELECT slug, folder FROM videos WHERE folder IS NOT NULL").fetchall():
-            if row["slug"] not in files:
-                open_now.add((row["slug"], attention(db, row["slug"], f"file is missing from {row['folder']}/", new)))
-        for a in db.execute("SELECT id, slug, message FROM attention WHERE resolved_at IS NULL").fetchall():
-            if (a["slug"], a["message"]) not in open_now:
-                db.execute("UPDATE attention SET resolved_at = datetime('now') WHERE id = ?", (a["id"],))
-        write_attention_note(db, today)
+    db.execute("BEGIN IMMEDIATE")  # hold the write lock before any file moves
+    open_now = set()
+    for slug, paths in files.items():
+        db.execute("SAVEPOINT item")
+        try:
+            msg = reconcile_item(db, slug, paths, new)
+            db.execute("RELEASE item")
+        except Exception as e:  # one bad file must not abort the run after earlier files moved
+            db.execute("ROLLBACK TO item")
+            db.execute("RELEASE item")
+            msg = f"could not reconcile ({type(e).__name__}); left where it is"
+            attention(db, slug, msg, new)
+        if msg:
+            open_now.add((slug, msg))
+    for row in db.execute("SELECT slug, folder FROM videos WHERE folder IS NOT NULL AND state NOT IN ('rejected', 'scheduled')").fetchall():
+        if row["slug"] not in files:
+            open_now.add((row["slug"], attention(db, row["slug"], f"file is missing from {row['folder']}/", new)))
+    for a in db.execute("SELECT id, slug, message FROM attention WHERE resolved_at IS NULL").fetchall():
+        if (a["slug"], a["message"]) not in open_now:
+            db.execute("UPDATE attention SET resolved_at = datetime('now') WHERE id = ?", (a["id"],))
+    write_attention_note(db, today)
+    db.execute("COMMIT")
     notify = os.environ.get("SV_NOTIFY", "notify-send")
     for msg in new:
         if shutil.which(notify):
