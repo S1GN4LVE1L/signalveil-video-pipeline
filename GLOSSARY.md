@@ -12,6 +12,14 @@ _Avoid_: Feed summary, newsletter
 A scored story idea drawn from the Digest, a candidate for becoming a Video.
 _Avoid_: Record, item, topic, lead
 
+**Beat**:
+The set of topics the channel covers: AI tools for developers, developer tooling, and AI and software security.
+_Avoid_: Niche, vertical, category
+
+**Opportunity score**:
+The 0–100 rating of an Opportunity; at or above the threshold (70) it is shown to the Founder.
+_Avoid_: Rank, priority
+
 **Cluster**:
 A group of Opportunities that cover the same underlying story.
 _Avoid_: Duplicate group, thread

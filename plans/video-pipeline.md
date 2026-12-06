@@ -202,3 +202,13 @@ TubeAlfred enrichment and comment mining (v1) · shortlist full-text fetch (Doc 
 - v1 is YouTube only; TikTok inbox drafts come in a later phase once the developer app is approved.
 - Rejections: optional `reason:` on files moved to `rejected/`, used as a small capped penalty on similar Clusters and sources.
 - Testing seam: every stage tested at its CLI boundary with fixture files + fixture DB in, fake `claude`/`agy`/`whisper-cli`/HTTP via PATH shims, files + DB checked out.
+
+## Grill decisions (round 3, 2026-12-05)
+- Beat: AI tools for developers, developer tooling, AI and software security; off-Beat Opportunities score 0 before any vidIQ call.
+- Opportunity score: the Doc's formula as written, threshold 70; weight changes only in config, logged with the date.
+- Roundup Gate 1 checks only the new connecting narration and any new Claims; Founder approval still required.
+- One Remotion theme (font, colours, caption and source-tag style, 1.5 s intro bumper) for every Video.
+- Vault queue folders hold only Markdown; media lives on the second drive under `/mnt/aa8e1034-…/signalveil-media/<slug>/`, referenced from the DB.
+- Retention: work files deleted 7 days after Gate 2; final MP4s kept 90 days after publish.
+- Secrets: one file per credential in `~/.config/signalveil/`, mode 600; each worker reads only its own; startup refuses group/other-readable files.
+- v1 is English only.
