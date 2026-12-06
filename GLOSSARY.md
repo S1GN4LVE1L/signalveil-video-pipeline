@@ -1,0 +1,65 @@
+# Signalveil video pipeline
+
+Turns Signalveil's daily feed digest into human-approved Shorts and long-form videos for YouTube and TikTok. Nothing reaches a viewer without the founder's approval.
+
+## Ideas and scripts
+
+**Digest**:
+The daily Markdown file the RSS digest writes; the pipeline's only input from the feeds.
+_Avoid_: Feed summary, newsletter
+
+**Opportunity**:
+A scored story idea drawn from the Digest, a candidate for becoming a Video.
+_Avoid_: Record, item, topic, lead
+
+**Cluster**:
+A group of Opportunities that cover the same underlying story.
+_Avoid_: Duplicate group, thread
+
+**Claim**:
+One factual statement a Script makes, tied to the source that supports it.
+_Avoid_: Fact, assertion
+
+**Script**:
+The approved narration and Claims for one Video.
+_Avoid_: Draft (once approved), copy
+
+## Videos
+
+**Video**:
+One finished render, of kind `short` or `long`.
+_Avoid_: Clip (for anything not cut from a parent), post, upload
+
+**Short**:
+A vertical Video under one minute.
+_Avoid_: Reel, TikTok (as a noun for the video)
+
+**Clip**:
+A Short cut from a parent long Video.
+_Avoid_: Highlight, excerpt
+
+**Shot**:
+One visual segment of a Video, rendered locally or by Higgsfield.
+_Avoid_: Scene, B-roll (as the general term)
+
+**Packaging**:
+The title and thumbnail chosen for a Video.
+_Avoid_: Metadata, thumbnail set
+
+## Gates and people
+
+**Gate 1**:
+The founder's approval of a Script, after fact checks.
+_Avoid_: Script review
+
+**Gate 2**:
+The founder's approval of a finished Video and its Packaging before it is scheduled.
+_Avoid_: Final review, publish approval
+
+**Founder**:
+The one person who approves at both Gates and owns the channel.
+_Avoid_: User, creator, admin
+
+**Attention**:
+The section at the top of the daily note listing what is waiting on, or blocked for, the Founder.
+_Avoid_: Alerts, inbox
