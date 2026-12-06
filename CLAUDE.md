@@ -27,3 +27,6 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents
 - GitHub: the repo is `S1GN4LVE1L/signalveil-video-pipeline`; keep `gh auth switch -u S1GN4LVE1L` active (Actions on `nilhemdot` are billing-locked).
 - After a push, wait on the run for that commit (`gh run list --commit <sha>`), not the latest run listed.
 - `bin/feed-opportunities.sh` needs `$SV_STATE_DIR/entries/<date>.json` (written by rss-signalveil's `feed-digest.sh`) and `$SV_CONFIG_DIR/youtube-api` (mode 600); scoring weights and caps live in `config/scoring.json` (`SV_SCORING` overrides).
+- vidIQ spend: reserve credits in `api_calls` (`api='vidiq_credits'`, the shared 60/day ledger) before each call; read the balance with the `balance` worker (input `balance`, fail closed).
+- `$SV_CONFIG_DIR/competitors.txt` (one `UC…` channel ID per line) must be mode 600 like every file there; `feed-opportunities.sh` runs `bin/competitors.py` (non-fatal) before `opportunities.py`.
+- Commit before `tests/mutate.sh` (it restores with `git checkout`); the fake claude in `opportunities_test.sh` picks a worker by `agents/<worker>.json` in its args.
