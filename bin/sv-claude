@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# The only way pipeline code calls claude: sv-claude <worker> < input > output.
+# Without mcp/agents/<worker>.json the worker is tool-less: it may read feed, source and comment text.
+# With one, it holds tools (ADR 0001): every input line must match mcp/agents/<worker>.input-re,
+# and it gets only the MCP servers in that file and the tools in <worker>.tools.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+. "$repo/lib/secrets.sh"
+CLAUDE=${CLAUDE:-$HOME/.local/share/mise/shims/claude}
+worker=${1:?usage: sv-claude <worker>}
+[[ $worker =~ ^[a-z0-9-]+$ ]] || { echo "sv-claude: bad worker name '$worker'" >&2; exit 2; }
+sv_secrets_check
+
+input=$(cat)
+[ -n "$input" ] || { echo "sv-claude: empty input" >&2; exit 2; }
+args=(-p --permission-mode dontAsk --max-turns "${SV_MAX_TURNS:-1}" --tools "" --strict-mcp-config
+      --setting-sources project --no-session-persistence)
+cfg=$repo/mcp/agents/$worker
+if [ -f "$cfg.json" ]; then
+  [ -f "$cfg.tools" ] && [ -f "$cfg.input-re" ] || { echo "sv-claude: $worker needs .tools and .input-re" >&2; exit 2; }
+  re=$(<"$cfg.input-re")
+  while IFS= read -r line; do
+    [[ $line =~ $re ]] || { echo "sv-claude: $worker refused input line: ${line:0:120}" >&2; exit 3; }
+  done <<< "$input"
+  args+=(--mcp-config "$cfg.json" --allowedTools "$(paste -sd, "$cfg.tools")")
+fi
+
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+cd "$work"   # empty cwd: no project files or settings leak in
+printf '%s\n' "$input" | timeout "${SV_TIMEOUT:-600}" "$CLAUDE" "${args[@]}"
