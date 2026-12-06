@@ -1,0 +1,14 @@
+name: tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # always install: reconcile_test needs the sqlite3 CLI, never assume the image has it
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3
+      - run: bash tests/invariants_test.sh
+      - run: bash tests/reconcile_test.sh
