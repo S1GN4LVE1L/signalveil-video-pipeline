@@ -24,3 +24,6 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents
 - Every model call goes through `bin/sv-claude <worker>`; tests point `$CLAUDE` at a fake (sv-claude ignores PATH). `invariants_test.sh` fails on any other caller.
 - Paths come from env: `VAULT`, `SV_STATE_DIR` (holds `opportunities.db`), `SV_TODAY`, `SV_NOTIFY`, so tests run on a throwaway Vault and DB.
 - One branch and PR per issue (`issue-N-<slug>`, body says `Closes #N`), merged with a merge commit.
+- GitHub: the repo is `S1GN4LVE1L/signalveil-video-pipeline`; keep `gh auth switch -u S1GN4LVE1L` active (Actions on `nilhemdot` are billing-locked).
+- After a push, wait on the run for that commit (`gh run list --commit <sha>`), not the latest run listed.
+- `bin/feed-opportunities.sh` needs `$SV_STATE_DIR/entries/<date>.json` (written by rss-signalveil's `feed-digest.sh`) and `$SV_CONFIG_DIR/youtube-api` (mode 600); scoring weights and caps live in `config/scoring.json` (`SV_SCORING` overrides).
