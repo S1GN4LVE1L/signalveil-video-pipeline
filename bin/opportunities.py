@@ -11,14 +11,14 @@
 4. score: Doc §B.8 formula with weights from config/scoring.json; off-Beat scores 0.
 5. note: the best of each new Cluster scoring >= threshold (top N a day) becomes a `proposed` Video with a file in
    VideoQueue/pending/; the daily note's Opportunities section lists the day's.
-Env: see lib/svdb.py; SV_CONFIG_DIR (credential files, holds youtube-api). HTTP goes through curl.
+Env: see lib/svdb.py; SV_CONFIG_DIR (credential files, holds youtube-api); SV_SCORING (config, default config/scoring.json). HTTP goes through curl.
 """
 import datetime, hashlib, json, math, os, pathlib, re, subprocess, sys, urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
 from svdb import QUEUE, REPO, STATE, TODAY, connect, write_note_section
 
-CFG = json.loads((REPO / "config/scoring.json").read_text())
+CFG = json.loads(pathlib.Path(os.environ.get("SV_SCORING") or REPO / "config/scoring.json").read_text())
 SCHEMA = json.loads((REPO / "schemas/opportunity.schema.json").read_text())
 CONFIG_DIR = pathlib.Path(os.environ.get("SV_CONFIG_DIR") or pathlib.Path.home() / ".config/signalveil")
 # shortcut: a fixed list stands in for "the vendor's own site"; extend when release claims from other hosts show up
@@ -34,9 +34,12 @@ def day_offset(days):
 
 
 def canonical(url):
-    """Lower-case scheme and host, no www., no utm_* parameters, fragment or trailing slash."""
-    u = urllib.parse.urlsplit(url.strip())
-    host = (u.hostname or "").removeprefix("www.") + (f":{u.port}" if u.port else "")
+    """Lower-case scheme and host, no www., no utm_* parameters, fragment or trailing slash; None if unparseable."""
+    try:
+        u = urllib.parse.urlsplit(url.strip())
+        host = (u.hostname or "").removeprefix("www.") + (f":{u.port}" if u.port else "")
+    except ValueError:  # bad port or bracketed host: one hostile URL must not end the day's run
+        return None
     query = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=True) if not k.lower().startswith("utm_")])
     return urllib.parse.urlunsplit((u.scheme.lower(), host, u.path.rstrip("/"), query, ""))
 
@@ -78,8 +81,8 @@ def schema_errors(s, v, path="record"):
         if "pattern" in s and not re.search(re.sub(r"(?<!\\)\$$", r"\\Z", s["pattern"]), v):
             out.append(f"{path} does not match {s['pattern']}")
         if s.get("format") == "uri":
-            u = urllib.parse.urlsplit(v)
-            if not (u.scheme and u.netloc) or re.search(r"[\s\x00-\x1f\"<>]", v):
+            u = canonical(v) and urllib.parse.urlsplit(v)
+            if not (u and u.scheme and u.netloc) or re.search(r"[\s\x00-\x1f\"<>]", v):
                 out.append(f"{path} is not a URI")
     if isinstance(v, int) and not isinstance(v, bool):
         if v < s.get("minimum", -math.inf) or v > s.get("maximum", math.inf):
@@ -140,7 +143,7 @@ def extract(db):
         log(f"no entries file {path}; nothing to do")
         return
     items = json.loads(path.read_text())
-    entries = {e["id"]: canonical(e["url"]) for e in items if isinstance(e.get("id"), int) and isinstance(e.get("url"), str)}
+    entries = {e["id"]: canonical(e["url"]) for e in items if isinstance(e.get("id"), int) and isinstance(e.get("url"), str) and canonical(e["url"])}
     text, recs, bad = model_input(items), None, {}
     for attempt in (1, 2):
         try:
@@ -231,7 +234,7 @@ def hn_points(urls):
 
 
 def gh_stars_7d(urls):
-    repos = [m.groups() for u in urls if (m := re.match(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)$", u))]
+    repos = [m.groups() for u in urls if (m := re.match(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_-][A-Za-z0-9_.-]*?)(?:\.git)?(?:/|$)", u))]
     if not repos:
         return None, "no GitHub repo in the sources"
     owner, name = repos[0]

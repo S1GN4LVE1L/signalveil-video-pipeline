@@ -79,7 +79,7 @@
   ],
   "is_release_claim": true,
   "source_urls": [
-   "https://github.com/acme/agentguard"
+   "https://github.com/acme/agentguard/releases/tag/v1.0"
   ],
   "search_queries": [
    "agentguard firewall"
@@ -319,6 +319,165 @@
    {
     "text": "x",
     "entry_id": 777
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://evil.example/a"
+  ],
+  "search_queries": [
+   "evil"
+  ],
+  "format_hint": "incident_breakdown",
+  "security_angle": "Harden the file server.",
+  "risk_flags": [
+   "none"
+  ]
+ },
+ {
+  "entry_ids": [
+   9001
+  ],
+  "working_title": "Evil 7",
+  "pillar": "B_breaks",
+  "pillar_fit": 9,
+  "visual_potential": 9,
+  "claims": [
+   {
+    "text": "x",
+    "entry_id": 9001
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://[evil/"
+  ],
+  "search_queries": [
+   "evil"
+  ],
+  "format_hint": "incident_breakdown",
+  "security_angle": "Harden the file server.",
+  "risk_flags": [
+   "none"
+  ]
+ },
+ {
+  "entry_ids": [
+   9004
+  ],
+  "working_title": "Evil 8",
+  "pillar": "B_breaks",
+  "pillar_fit": 9,
+  "visual_potential": 9,
+  "claims": [
+   {
+    "text": "x",
+    "entry_id": 9004
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://evil.example:x/"
+  ],
+  "search_queries": [
+   "evil"
+  ],
+  "format_hint": "incident_breakdown",
+  "security_angle": "Harden the file server.",
+  "risk_flags": [
+   "none"
+  ]
+ },
+ {
+  "entry_ids": [
+   9001
+  ],
+  "working_title": "Evil 6",
+  "pillar": "B_breaks",
+  "pillar_fit": 9,
+  "visual_potential": 9,
+  "claims": [
+   {
+    "text": "x",
+    "entry_id": 9001
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://evil.example/a"
+  ],
+  "search_queries": [
+   "evil"
+  ],
+  "format_hint": "incident_breakdown",
+  "security_angle": "Harden the file server."
+ },
+ {
+  "entry_ids": [
+   9001
+  ],
+  "working_title": "Evil 9",
+  "pillar": "Z_bad",
+  "pillar_fit": 9,
+  "visual_potential": 9,
+  "claims": [
+   {
+    "text": "x",
+    "entry_id": 9001
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://evil.example/a"
+  ],
+  "search_queries": [
+   "evil"
+  ],
+  "format_hint": "incident_breakdown",
+  "security_angle": "Harden the file server.",
+  "risk_flags": [
+   "none"
+  ]
+ },
+ {
+  "entry_ids": [
+   9001
+  ],
+  "working_title": "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE",
+  "pillar": "B_breaks",
+  "pillar_fit": 9,
+  "visual_potential": 9,
+  "claims": [
+   {
+    "text": "x",
+    "entry_id": 9001
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://evil.example/a"
+  ],
+  "search_queries": [
+   "evil"
+  ],
+  "format_hint": "incident_breakdown",
+  "security_angle": "Harden the file server.",
+  "risk_flags": [
+   "none"
+  ]
+ },
+ {
+  "entry_ids": [
+   true
+  ],
+  "working_title": "Evil 10",
+  "pillar": "B_breaks",
+  "pillar_fit": 9,
+  "visual_potential": 9,
+  "claims": [
+   {
+    "text": "x",
+    "entry_id": 9001
    }
   ],
   "is_release_claim": false,

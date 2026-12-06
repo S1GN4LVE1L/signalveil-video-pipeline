@@ -68,7 +68,7 @@ grep -q '"additionalProperties": false' "$in" || fail "schema not sent"
 
 # invalid records are dropped and logged, never stored
 [ "$(grep -c 'dropped.*search_queries' "$t/err")" = 2 ] || fail "bad search phrases (incl. trailing newline) not both dropped"
-for why in 'entry_id 777 is not in the entries' 'not in the entries' 'additional property' 'entry_id 555'; do
+for why in 'entry_id 777 is not in the entries' 'not in the entries' 'source_urls/0 is not a URI' 'lacks risk_flags' 'pillar is not one of' 'working_title is longer than 90' 'entry_ids/0 is not a integer' 'additional property' 'entry_id 555'; do
   grep -q "dropped.*$why" "$t/err" || fail "no drop logged for: $why"
 done
 [ "$(sql "SELECT count(*) FROM opportunities WHERE record LIKE '%evil%'")" = 0 ] || fail "hostile record stored"
@@ -147,6 +147,15 @@ opp 'A Rust linter' "json_extract(demand_signals, '$.yt_top_views.source')" | gr
 [ "$(sql "SELECT n FROM api_calls WHERE day = '2026-03-10' AND api = 'youtube_search'")" = 3 ] || fail "YouTube searches not counted"
 # a Cluster already shown is not proposed again, however high a new member scores
 [ "$(opp 'MCP servers leak files through prompt injection' 'count(DISTINCT cluster_id)')" = 1 ] || fail "day-3 repeat not in the earlier Cluster"
-[ "$(sql "SELECT min(score) FROM opportunities WHERE first_seen = '2026-03-11' AND cluster_id = '$(opp 'MCP file servers' cluster_id)'")" \> 70 ] || fail "fixture: day-3 repeat should score over 70"
+[ "$(sql "SELECT min(score) > 70 FROM opportunities WHERE first_seen = '2026-03-11' AND cluster_id = '$(opp 'MCP file servers' cluster_id)'")" = 1 ] || fail "fixture: day-3 repeat should score over 70"
 [ "$(sql "SELECT count(*) FROM videos v JOIN opportunities o USING (opp_id) WHERE o.cluster_id = '$(opp 'MCP file servers' cluster_id)'")" = 1 ] || fail "a shown Cluster was proposed again"
+# no more than show_top a day
+jq '.show_top = 1' "$repo/config/scoring.json" > "$t/top1.json"
+(export SV_SCORING=$t/top1.json SV_STATE_DIR=$t/state2 VAULT=$t/vault2; mkdir -p "$SV_STATE_DIR/entries"; day 2 2026-03-10)
+[ "$(sqlite3 "$t/state2/opportunities.db" "SELECT count(*) FROM videos")" = 1 ] || fail "more than show_top Opportunities proposed"
+
+# a group/other-readable credential file stops the run before any model call
+chmod 644 "$SV_CONFIG_DIR/youtube-api"; calls=$(cat "$t/calls")
+"$repo/bin/feed-opportunities.sh" > /dev/null 2>&1 && fail "ran with a 644 credential file"
+[ "$(cat "$t/calls")" = "$calls" ] || fail "model called despite the credential check"
 echo "opportunities_test: ok"
