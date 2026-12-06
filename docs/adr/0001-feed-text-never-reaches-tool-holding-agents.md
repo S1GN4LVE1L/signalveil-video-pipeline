@@ -4,4 +4,4 @@ Feed items, fetched sources and competitor titles are written by strangers and c
 
 ## Consequences
 
-Adding any new agent means checking which inputs it sees and giving it its own `--strict-mcp-config`; a CI invariants test enforces this.
+Adding any new agent means checking which inputs it sees and giving it its own `--strict-mcp-config`; a CI invariants test enforces this. Viewer comments count as untrusted text too: no worker reads or posts them; the Founder handles comments in YouTube Studio.

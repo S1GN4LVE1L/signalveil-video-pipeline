@@ -212,3 +212,11 @@ TubeAlfred enrichment and comment mining (v1) · shortlist full-text fetch (Doc 
 - Retention: work files deleted 7 days after Gate 2; final MP4s kept 90 days after publish.
 - Secrets: one file per credential in `~/.config/signalveil/`, mode 600; each worker reads only its own; startup refuses group/other-readable files.
 - v1 is English only.
+
+## Grill decisions (round 4, 2026-12-05)
+- Releases: **v1** = Short pipeline end to end on YouTube (Opportunities, Gate 1, production, voiceover + checks, assembly, Gate 2 with a simple title/thumbnail, private scheduled upload); **v1.1** Roundup + Clipper; **v1.2** analytics feedback + Packaging (vidIQ shortlist → YouTube A/B); **v1.3** TikTok inbox drafts after app approval; later: Antigravity judge.
+- Channel: @nullsignalveil; YouTube upload and analytics tokens are created for it.
+- Theme: Claude proposes a starting theme (dark background, one accent colour, Inter, JetBrains Mono for code) in one file; the Founder adjusts it before the first Gate 2.
+- Every description lists each Claim's source link plus a plain-text note that the voice and some visuals are AI-made.
+- No worker reads or posts comments (ADR 0001).
+- Nightly `opportunities.db` backup via SQLite's backup command to the second drive, 14 days kept; media not backed up.

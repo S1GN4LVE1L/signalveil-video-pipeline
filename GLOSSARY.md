@@ -72,6 +72,10 @@ _Avoid_: Script review
 The founder's approval of a finished Video and its Packaging before it is scheduled.
 _Avoid_: Final review, publish approval
 
+**Channel**:
+The YouTube channel the pipeline publishes to, @nullsignalveil.
+_Avoid_: Account, page
+
 **Founder**:
 The one person who approves at both Gates and owns the channel.
 _Avoid_: User, creator, admin
