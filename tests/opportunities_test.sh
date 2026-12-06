@@ -245,6 +245,9 @@ grep -q 'not-a-channel' "$t/err" || fail "invalid channel ID not logged"
 # coverage is refreshed on earlier Opportunities and shown in the note
 sql "SELECT json_extract(demand_signals, '$.competitor_coverage.value') FROM opportunities WHERE first_seen = '2026-03-10' AND record LIKE '%MCP servers leak files through%'" \
   | grep -q cmpNEW00003 || fail "a later Competitor video did not mark an earlier Opportunity"
+# ...but its Breakout stays the one it was scored with (none then): the stored signal is the score's input
+[ "$(sql "SELECT json_type(demand_signals, '$.breakout.value') FROM opportunities WHERE first_seen = '2026-03-10' AND record LIKE '%MCP servers leak files through%'")" = null ] \
+  || fail "Breakout of an already scored Opportunity changed"
 grep 'Passkeys replace' "$VAULT/Feeds/2026-03-12.md" | grep -q 'Competitor coverage: 1 Competitor video$' || fail "Competitor coverage not shown in the daily note"
 grep 'Comparing local' "$VAULT/Feeds/2026-03-12.md" | grep -q 'Competitor coverage' && fail "Competitor coverage shown for an uncovered story"
 # Competitor coverage is the Cluster matcher (word-bigram Jaccard >= 0.6 against the working title): a title sharing most words but
@@ -307,6 +310,9 @@ SV_STATE_DIR=$t/state5 SV_TODAY=2026-03-20 "$repo/bin/competitors.py" 2>/dev/nul
 [ "$(cat "$t/vidiq-calls")" = 1 ] || fail "vidIQ called again after the balance became unreadable"
 [ "$(sqlite3 "$t/state7/opportunities.db" "SELECT n FROM api_calls WHERE api = 'vidiq_credits'")" = 10 ] || fail "reservation not kept when the balance became unreadable"
 sqlite3 "$t/state7/opportunities.db" "SELECT json_extract(demand_signals, '$.vidiq_volume.source') FROM opportunities" | grep -q 'balance unknown' || fail "unknown balance not given as the reason"
+# a balance that rose during a call (a top-up) counts as 0 credits spent, never a negative charge
+(export SV_STATE_DIR=$t/state8 VAULT=$t/vault8 FAKE_DRAIN=-5; mkdir -p "$SV_STATE_DIR/entries"; rm -f "$t/vidiq-calls"; day 4 2026-03-12)
+[ "$(sqlite3 "$t/state8/opportunities.db" "SELECT n FROM api_calls WHERE api = 'vidiq_credits'")" = 0 ] || fail "a rising balance was booked as negative credits"
 # a failing competitor watch doesn't stop scoring
 mkdir -m 700 "$t/cfg6" "$t/cfg6/competitors.txt"; cp -p "$SV_CONFIG_DIR/youtube-api" "$t/cfg6/"
 (export SV_CONFIG_DIR=$t/cfg6 SV_STATE_DIR=$t/state6 VAULT=$t/vault6; mkdir -p "$SV_STATE_DIR/entries"; day 4 2026-03-12)
