@@ -87,18 +87,20 @@ def reconcile_item(db, slug, paths, new):
     """Applies one file; returns the open Attention message for it, or None. File moves come last."""
     row = db.execute("SELECT * FROM videos WHERE slug = ?", (slug,)).fetchone()
     if row is None:
-        return attention(db, slug, "file in the queue has no record; left where it is", new)
+        return attention(db, slug, "file in the queue is not in the state database; left where it is", new)
     if len(paths) > 1:
         return attention(db, slug, "file is in more than one queue folder; left where it is", new)
     path, folder = paths[0], paths[0].parent.name
-    if row["folder"] is not None and folder != row["folder"]:  # moved by the Founder
+    home = row["folder"] or folder_for(row["state"])  # not placed yet: the writer put it where its state belongs
+    if folder != home:  # moved by the Founder
         if row["state"] in APPROVE and folder == "approved":
             db.execute("UPDATE videos SET state = ?, updated_at = datetime('now') WHERE slug = ?", (APPROVE[row["state"]], slug))
         elif row["state"] in APPROVE and folder == "rejected":
             db.execute("UPDATE videos SET state = 'rejected', rejection_reason = ?, updated_at = datetime('now') WHERE slug = ?",
                        (rejection_reason(path.read_text()), slug))
         else:
-            return attention(db, slug, f"moved to {folder}/ while {row['state']}; only items waiting on you can be approved or rejected. Move it back to {row['folder']}/", new)
+            rewrite_frontmatter(path, row)  # hand edits are overwritten even while the move is refused
+            return attention(db, slug, f"moved to {folder}/ while {row['state']}; only a pick, Gate 1 or Gate 2 can be approved or rejected. Move it back to {home}/", new)
         row = db.execute("SELECT * FROM videos WHERE slug = ?", (slug,)).fetchone()
     rewrite_frontmatter(path, row)
     target = QUEUE / folder_for(row["state"]) / path.name

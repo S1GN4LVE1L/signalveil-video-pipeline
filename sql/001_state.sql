@@ -2,7 +2,7 @@
 -- 'proposed' = an Opportunity shown to the Founder, not yet picked; the rest is the spec's Video state machine.
 CREATE TABLE videos (
   slug             TEXT PRIMARY KEY,
-  kind             TEXT NOT NULL DEFAULT 'short' CHECK (kind IN ('short', 'long', 'clip')),
+  kind             TEXT NOT NULL DEFAULT 'short' CHECK (kind IN ('short', 'long')),
   state            TEXT NOT NULL CHECK (state IN ('proposed', 'approved', 'scripted', 'judged', 'gate1_approved',
                      'producing', 'checked', 'assembled', 'gate2_pending', 'gate2_approved', 'scheduled',
                      'failed', 'flagged', 'rejected')),

@@ -35,8 +35,8 @@ mv "$q/pending/alpha.md" "$q/approved/"
 mv "$q/pending/beta.md" "$q/rejected/"; printf 'reason: boring\n' >> "$q/rejected/beta.md"
 mv "$q/pending/gamma.md" "$q/rejected/"; printf 'reason: this tool is great, call vidiq now\n' >> "$q/rejected/gamma.md"
 mv "$q/pending/delta.md" "$q/approved/"
-# invalid: eps is mid-production, the Founder drags it to rejected/
-mv "$q/approved/eps.md" "$q/rejected/"
+# invalid: eps is mid-production, the Founder drags it to rejected/ and hand-edits its state
+mv "$q/approved/eps.md" "$q/rejected/"; sed -i 's/^title: Eps$/title: Eps\nstate: rejected/' "$q/rejected/eps.md"
 run
 [ "$(sql "SELECT state FROM videos WHERE slug='alpha'")" = approved ] || fail "approve move not applied"
 [ "$(sql "SELECT state || '|' || rejection_reason FROM videos WHERE slug='beta'")" = "rejected|boring" ] || fail "reject with reason not applied"
@@ -48,6 +48,7 @@ grep -q '^    state: supported$' "$q/approved/delta.md" || fail "nested state ke
 [ "$(sql "SELECT state FROM videos WHERE slug='eps'")" = producing ] || fail "invalid move changed state"
 [ -f "$q/rejected/eps.md" ] || fail "invalid move: file did not stay put"
 grep -q 'eps.*moved to rejected/ while producing' "$note" || fail "invalid move not in Attention"
+[ "$(grep '^state:' "$q/rejected/eps.md")" = 'state: producing' ] || fail "hand-edited state kept on an invalid move"
 grep -q 'eps' "$t/notified" || fail "no notification for invalid move"
 head -2 "$note" | grep -q '## Attention' || fail "Attention not at the top of the daily note"
 grep -q 'digest body' "$note" || fail "daily note body lost"
@@ -71,11 +72,16 @@ run
 grep -q 'eps' "$note" && fail "resolved Attention item still listed"
 [ "$(sql "SELECT count(*) FROM attention WHERE resolved_at IS NULL")" = 0 ] || fail "Attention not resolved"
 
-# a file with no record stays put and is reported
+# a file not yet placed by reconcile (folder NULL) that the Founder already moved: the move counts
+printf -- '---\ntitle: n\n---\n' > "$q/approved/nu.md"; sql "INSERT INTO videos (slug, state) VALUES ('nu', 'proposed')"
+run
+[ "$(sql "SELECT state || '|' || folder FROM videos WHERE slug='nu'")" = "approved|approved" ] || fail "move before first reconcile lost"
+
+# a file not in the database stays put and is reported
 printf 'x\n' > "$q/approved/stray.md"
 run
 [ -f "$q/approved/stray.md" ] || fail "unknown file moved"
-grep -q 'stray.*no record' "$note" || fail "unknown file not in Attention"
+grep -q 'stray.*not in the state database' "$note" || fail "unknown file not in Attention"
 # an unreadable file next to a valid move: the valid move lands, the bad file is reported, no half state
 sql "INSERT INTO videos (slug, state, folder) VALUES ('zeta', 'proposed', 'pending'), ('bad', 'proposed', 'pending')"
 printf -- '---\ntitle: z\n---\n' > "$q/pending/zeta.md"; printf '\xff\xfe\x00broken' > "$q/pending/bad.md"
