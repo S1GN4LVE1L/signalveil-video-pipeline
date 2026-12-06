@@ -16,7 +16,7 @@ Env: see lib/svdb.py; SV_CONFIG_DIR (credential files, holds youtube-api); SV_SC
 import datetime, hashlib, json, math, os, pathlib, re, subprocess, sys, urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
-from svdb import QUEUE, REPO, STATE, TODAY, connect, write_note_section
+from svdb import QUEUE, REPO, STATE, TODAY, connect, fetch, write_note_section
 
 CFG = json.loads(pathlib.Path(os.environ.get("SV_SCORING") or REPO / "config/scoring.json").read_text())
 SCHEMA = json.loads((REPO / "schemas/opportunity.schema.json").read_text())
@@ -225,13 +225,10 @@ def novelty(db, row):
 
 # --- 3. enrich: free demand signals
 def get(url, headers=()):
-    """GET through curl (URL and headers on stdin, so keys stay out of the process list); parsed JSON or None."""
-    cfg = f'url = "{url}"\n' + "".join(f'header = "{h}"\n' for h in headers)
-    r = subprocess.run(["curl", "-sS", "--fail", "--max-time", "20", "-K", "-"], input=cfg, capture_output=True, text=True)
-    if r.returncode:
-        return None
+    """GET through lib/svdb.fetch; parsed JSON or None."""
+    body = fetch(url, headers)
     try:
-        return json.loads(r.stdout)
+        return None if body is None else json.loads(body)
     except ValueError:
         return None
 
@@ -315,43 +312,152 @@ def enrich(db):
         db.execute("UPDATE opportunities SET demand_signals = ?, updated_at = datetime('now') WHERE opp_id = ?", (json.dumps(signals), r["opp_id"]))
 
 
+STOPWORDS = {"the", "and", "for", "why", "how", "what", "with", "your", "you", "are", "this", "that", "from", "into", "new", "now"}
+
+
+def words(text):
+    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) >= 3} - STOPWORDS
+
+
+def competitor_coverage(db, rec):
+    """Competitor coverage: Competitor videos of the last coverage_days on the same story (share of the video title's
+    words found in the Opportunity's title and search phrases >= title_overlap). Null when no Competitor is watched."""
+    c = CFG["competitors"]
+    if not db.execute("SELECT 1 FROM competitor_channels").fetchone():
+        return {"value": None, "source": "no competitor channels watched"}
+    mine = words(" ".join([rec["working_title"], *rec["search_queries"]]))
+    # shortcut: word overlap stands in for the Cluster backend; short titles rarely reach its bigram Jaccard. Tune on real data.
+    hits = [r["video_id"] for r in db.execute("SELECT video_id, title FROM competitor_videos WHERE published_at >= ? ORDER BY published_at DESC",
+                                              (day_offset(-c["coverage_days"]),))
+            if (t := words(r["title"] or "")) and len(t & mine) / len(t) >= c["title_overlap"]]
+    return {"value": hits, "source": f"Competitor videos of the last {c['coverage_days']} days"}
+
+
+def refresh_coverage(db):
+    """Competitor coverage of every enriched Opportunity of the last coverage_days, recomputed each run so a Competitor
+    video published after an Opportunity was scored still marks it. Not part of the score."""
+    for r in db.execute("SELECT opp_id, record, demand_signals FROM opportunities WHERE demand_signals IS NOT NULL AND first_seen >= ?",
+                        (day_offset(-CFG["competitors"]["coverage_days"]),)).fetchall():
+        signals = json.loads(r["demand_signals"])
+        signals["competitor_coverage"] = competitor_coverage(db, json.loads(r["record"]))
+        db.execute("UPDATE opportunities SET demand_signals = ? WHERE opp_id = ?", (json.dumps(signals), r["opp_id"]))
+
+
+# --- 3b. vidIQ demand, only where it can change the outcome
+def number(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 else None
+
+
+def worker(name, text):
+    """stdout of bin/sv-claude <name>, or None if it failed."""
+    r = subprocess.run([str(REPO / "bin/sv-claude"), name], input=text, capture_output=True, text=True)
+    if r.returncode:
+        log(f"{name} worker exited {r.returncode}: {r.stderr.strip()[:300]}")
+        return None
+    return r.stdout.strip()
+
+
+def vidiq_measure(phrase):
+    """{volume, competition, top_breakout} for one phrase from the enrich worker; numbers only, anything else None.
+    The worker read third-party video titles, so its reply is trusted for nothing but these numbers."""
+    reply = worker("enrich", phrase + "\n")
+    if reply and (m := re.fullmatch(r"```(?:json)?\n(.*)\n```", reply, re.S)):
+        reply = m.group(1)
+    try:
+        rows = json.loads(reply) if reply else []
+    except ValueError:
+        rows = []
+    row = next((r for r in rows if isinstance(r, dict) and r.get("query") == phrase), {}) if isinstance(rows, list) else {}
+    return {k: number(row.get(k)) for k in ("volume", "competition", "top_breakout")}
+
+
+def vidiq(db):
+    """vidIQ volume and Breakout for today's new Opportunities scoring min_score..max_score on free signals, best first;
+    each costs credits_per_phrase, reserved in api_calls (the vidIQ ledger) before the call. Stops at the daily cap, and
+    when the balance (read by the balance worker, fail closed) would fall below the floor."""
+    v = CFG["vidiq"]
+    rows = [r for r in db.execute("SELECT * FROM opportunities WHERE score IS NULL AND demand_signals IS NOT NULL").fetchall()
+            if not off_beat(json.loads(r["record"])) and "vidiq_volume" not in json.loads(r["demand_signals"])]
+    balance, asked = None, False
+    for provisional, row in sorted(((breakdown(db, r)[0], r) for r in rows), key=lambda x: -x[0]):
+        rec, signals = json.loads(row["record"]), json.loads(row["demand_signals"])
+        used = (db.execute("SELECT n FROM api_calls WHERE day = ? AND api = 'vidiq_credits'", (TODAY,)).fetchone() or {"n": 0})["n"]
+        reason = None
+        if provisional < v["min_score"]:
+            reason = f"score {provisional} on free signals is below {v['min_score']}: no vidIQ call"
+        elif provisional >= v["max_score"]:
+            reason = f"score {provisional} on free signals is already {v['max_score']} or more: no vidIQ call"
+        elif not rec["search_queries"]:
+            reason = "no search phrase"
+        elif used + v["credits_per_phrase"] > v["credits_per_day"]:
+            reason = f"vidIQ daily cap reached ({used} of {v['credits_per_day']} credits)"
+        else:
+            if not asked:
+                asked, reply = True, worker("balance", "balance\n")
+                balance = int(reply) if reply and re.fullmatch(r"[0-9]{1,9}", reply) else None
+                if balance is None:
+                    log(f"vidIQ balance unreadable ({(reply or '')[:40]!r}); no vidIQ calls today")
+            if balance is None:
+                reason = "vidIQ balance unknown: no call"
+            elif balance - v["credits_per_phrase"] < v["credit_floor"]:
+                reason = f"vidIQ balance {balance} would fall below the credit floor {v['credit_floor']}"
+        if reason:
+            signals["vidiq_volume"], signals["vidiq_breakout"] = ({"value": None, "source": reason} for _ in range(2))
+        else:
+            db.execute("INSERT INTO api_calls (day, api, n) VALUES (?, 'vidiq_credits', ?) ON CONFLICT DO UPDATE SET n = n + excluded.n",
+                       (TODAY, v["credits_per_phrase"]))
+            balance -= v["credits_per_phrase"]
+            phrase = rec["search_queries"][0]
+            got = vidiq_measure(phrase)
+            src = f"vidIQ for {phrase!r}"
+            signals["vidiq_volume"] = {"value": got["volume"], "source": f"{src}: keyword volume", "competition": got["competition"]}
+            breakout = None if got["top_breakout"] is None else min(got["top_breakout"], v["breakout_cap"])
+            signals["vidiq_breakout"] = {"value": breakout, "source": f"{src}: top Shorts Breakout, capped {v['breakout_cap']}x"}
+        db.execute("UPDATE opportunities SET demand_signals = ?, updated_at = datetime('now') WHERE opp_id = ?", (json.dumps(signals), row["opp_id"]))
+
+
 # --- 4. score (Doc §B.8)
 def domain(url):
     host = urllib.parse.urlsplit(url).hostname or ""
     return ".".join(host.split(".")[-2:])  # shortcut: last two labels; wrong for co.uk-style suffixes
 
 
-def score(db):
+def breakdown(db, row):
+    """(total, parts) of the Doc §B.8 formula for an on-Beat row, from its stored demand signals; writes nothing."""
     w, full = CFG["weights"], CFG["log_full_at"]
+    rec = json.loads(row["record"])
+    signals = json.loads(row["demand_signals"] or "{}")
+    present = {k: s for k, s in signals.items() if s["value"] is not None and k in full}
+    norm = [min(1.0, math.log10(1 + s["value"]) / math.log10(1 + full[k])) for k, s in present.items()]
+    demand = sum(norm) / len(norm) if norm else None
+    urls = source_urls(rec)
+    domains = {domain(u) for u in urls}
+    primary = sorted({domain(u) for u in urls} & set(PRIMARY_HOSTS))
+    proof = int(len(domains) >= 2 and (primary or not rec["is_release_claim"]))
+    nov, closest = novelty(db, row)
+    parts = {
+        "pillar_fit": {"value": rec["pillar_fit"], "points": w["pillar_fit"] * rec["pillar_fit"] / 10},
+        "demand": {"value": None if demand is None else round(demand, 3), "points": w["demand"] * (demand or 0),
+                   "from": [s["source"] for s in present.values()],
+                   **({"note": "unknown: no demand signal answered; the other terms are rescaled to 100"} if demand is None else {})},
+        "novelty": {"value": nov, "points": w["novelty"] * nov, "closest": closest},
+        "visual_potential": {"value": rec.get("visual_potential", 0), "points": w["visual_potential"] * rec.get("visual_potential", 0) / 10},
+        "proof": {"value": proof, "points": w["proof"] * proof, "note": f"{len(domains)} domains" + (f", release claim, primary: {primary or 'none'}" if rec["is_release_claim"] else "")},
+    }
+    total = sum(p["points"] for p in parts.values())
+    if demand is None:  # unknown demand must not sink a good idea (spec story 8): judge it on what is known
+        total *= 100 / (100 - w["demand"])
+    return round(total, 1), parts
+
+
+def score(db):
     for row in db.execute("SELECT * FROM opportunities WHERE score IS NULL").fetchall():
-        rec = json.loads(row["record"])
-        if off_beat(rec):
+        if off_beat(json.loads(row["record"])):
             db.execute("UPDATE opportunities SET score = 0.0, score_breakdown = ?, state = 'Archived', updated_at = datetime('now') WHERE opp_id = ?",
                        (json.dumps({"off_beat": "format_hint skip: outside the Beat, scored 0 without demand checks"}), row["opp_id"]))
             continue
-        signals = json.loads(row["demand_signals"] or "{}")
-        present = {k: s for k, s in signals.items() if s["value"] is not None and k in full}
-        norm = [min(1.0, math.log10(1 + s["value"]) / math.log10(1 + full[k])) for k, s in present.items()]
-        demand = sum(norm) / len(norm) if norm else None
-        urls = source_urls(rec)
-        domains = {domain(u) for u in urls}
-        primary = sorted({domain(u) for u in urls} & set(PRIMARY_HOSTS))
-        proof = int(len(domains) >= 2 and (primary or not rec["is_release_claim"]))
-        nov, closest = novelty(db, row)
-        parts = {
-            "pillar_fit": {"value": rec["pillar_fit"], "points": w["pillar_fit"] * rec["pillar_fit"] / 10},
-            "demand": {"value": None if demand is None else round(demand, 3), "points": w["demand"] * (demand or 0),
-                       "from": [s["source"] for s in present.values()],
-                       **({"note": "unknown: no demand signal answered; the other terms are rescaled to 100"} if demand is None else {})},
-            "novelty": {"value": nov, "points": w["novelty"] * nov, "closest": closest},
-            "visual_potential": {"value": rec.get("visual_potential", 0), "points": w["visual_potential"] * rec.get("visual_potential", 0) / 10},
-            "proof": {"value": proof, "points": w["proof"] * proof, "note": f"{len(domains)} domains" + (f", release claim, primary: {primary or 'none'}" if rec["is_release_claim"] else "")},
-        }
-        total = sum(p["points"] for p in parts.values())
-        if demand is None:  # unknown demand must not sink a good idea (spec story 8): judge it on what is known
-            total *= 100 / (100 - w["demand"])
-        total = round(total, 1)
-        parts.update(json.loads(row["score_breakdown"] or "{}"))  # how it joined its Cluster
+        total, parts = breakdown(db, row)
+        parts["cluster"] = json.loads(row["score_breakdown"] or "{}").get("cluster")  # how it joined its Cluster
         parts["weights"] = CFG["changed"]
         db.execute("UPDATE opportunities SET score = ?, score_breakdown = ?, state = ?, updated_at = datetime('now') WHERE opp_id = ?",
                    (total, json.dumps(parts), "Scored" if total >= CFG["threshold"] else "Idea", row["opp_id"]))
@@ -399,7 +505,9 @@ def show(db):
     for n, row in enumerate(shown, 1):
         rec = json.loads(row["record"])
         links = ", ".join(f"[{urllib.parse.urlsplit(u).hostname}]({u})" for u in rec["source_urls"])
-        out.append(f"{n}. **{row['score']:.0f}** [[{row['slug']}]] {clean(rec['working_title'])} · {links}")
+        covered = (json.loads(row["demand_signals"] or "{}").get("competitor_coverage") or {}).get("value")
+        seen_by = f" · Competitor coverage: {len(covered)} Competitor video{'s' * (len(covered) > 1)}" if covered else ""
+        out.append(f"{n}. **{row['score']:.0f}** [[{row['slug']}]] {clean(rec['working_title'])} · {links}{seen_by}")
     if not shown:
         out.append(f"- none scored {CFG['threshold']} or more today")
     write_note_section("opportunities", out)
@@ -411,6 +519,8 @@ def main():
     extract(db)
     cluster(db)
     enrich(db)
+    refresh_coverage(db)
+    vidiq(db)
     score(db)
     show(db)
 

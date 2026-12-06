@@ -1,0 +1,44 @@
+[
+ {
+  "id": 401,
+  "feed": "DevTools Weekly",
+  "title": "Passkeys land in developer tools",
+  "url": "https://passkeys.example.com/devtools",
+  "excerpt": "Passkeys everywhere."
+ },
+ {
+  "id": 402,
+  "feed": "AI Weekly",
+  "title": "Local model runners compared",
+  "url": "https://runners.example.net/compare",
+  "excerpt": "Runners."
+ },
+ {
+  "id": 403,
+  "feed": "Misc",
+  "title": "A keyboard review",
+  "url": "https://keys.example.org/review",
+  "excerpt": "Clicky."
+ },
+ {
+  "id": 404,
+  "feed": "DevOps Weekly",
+  "title": "Rotating API keys in CI",
+  "url": "https://ci.example.io/keys",
+  "excerpt": "Rotate."
+ },
+ {
+  "id": 405,
+  "feed": "Security Weekly",
+  "title": "Prompt injection hijacks coding agents",
+  "url": "https://agents.example.dev/hijack",
+  "excerpt": "Hijack."
+ },
+ {
+  "id": 406,
+  "feed": "AI Weekly",
+  "title": "Coding agents hijacked",
+  "url": "https://aiweekly.example.com/agents-hijack",
+  "excerpt": "Same."
+ }
+]

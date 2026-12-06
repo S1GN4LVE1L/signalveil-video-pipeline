@@ -1,0 +1,2 @@
+Call vidiq_balance once and never any other tool. Output only the totalCredits number it returned, digits only, and nothing else.
+If the call fails, output the word unknown.
