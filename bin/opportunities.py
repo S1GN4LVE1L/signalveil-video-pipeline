@@ -309,20 +309,19 @@ def enrich(db):
             signals[name] = {"value": value, "source": source}
         value, source, results = yt_top_views(db, rec["search_queries"])
         signals["yt_top_views"] = {"value": value, "source": source, "results": results}
-        signals["competitor_coverage"] = competitor_coverage(db, rec)
         db.execute("UPDATE opportunities SET demand_signals = ?, updated_at = datetime('now') WHERE opp_id = ?", (json.dumps(signals), r["opp_id"]))
+
+
+STOPWORDS = {"the", "and", "for", "why", "how", "what", "with", "your", "you", "are", "this", "that", "from", "into", "new", "now"}
 
 
 def words(text):
     return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) >= 3} - STOPWORDS
 
 
-STOPWORDS = {"the", "and", "for", "why", "how", "what", "with", "your", "you", "are", "this", "that", "from", "into", "new", "now"}
-
-
 def competitor_coverage(db, rec):
-    """Watched channels' uploads of the last coverage_days on the same story: share of the upload title's words found in
-    the record's title and search phrases >= title_overlap. Null when no channel is watched."""
+    """Competitor coverage: Competitor videos of the last coverage_days on the same story (share of the video title's
+    words found in the Opportunity's title and search phrases >= title_overlap). Null when no Competitor is watched."""
     c = CFG["competitors"]
     if not db.execute("SELECT 1 FROM competitor_channels").fetchone():
         return {"value": None, "source": "no competitor channels watched"}
@@ -331,7 +330,17 @@ def competitor_coverage(db, rec):
     hits = [r["video_id"] for r in db.execute("SELECT video_id, title FROM competitor_videos WHERE published_at >= ? ORDER BY published_at DESC",
                                               (day_offset(-c["coverage_days"]),))
             if (t := words(r["title"] or "")) and len(t & mine) / len(t) >= c["title_overlap"]]
-    return {"value": hits, "source": f"competitor uploads in the last {c['coverage_days']} days"}
+    return {"value": hits, "source": f"Competitor videos of the last {c['coverage_days']} days"}
+
+
+def refresh_coverage(db):
+    """Competitor coverage of every enriched Opportunity of the last coverage_days, recomputed each run so a Competitor
+    video published after an Opportunity was scored still marks it. Not part of the score."""
+    for r in db.execute("SELECT opp_id, record, demand_signals FROM opportunities WHERE demand_signals IS NOT NULL AND first_seen >= ?",
+                        (day_offset(-CFG["competitors"]["coverage_days"]),)).fetchall():
+        signals = json.loads(r["demand_signals"])
+        signals["competitor_coverage"] = competitor_coverage(db, json.loads(r["record"]))
+        db.execute("UPDATE opportunities SET demand_signals = ? WHERE opp_id = ?", (json.dumps(signals), r["opp_id"]))
 
 
 # --- 3b. vidIQ demand, only where it can change the outcome
@@ -363,7 +372,7 @@ def vidiq_measure(phrase):
 
 
 def vidiq(db):
-    """vidIQ volume and breakout for today's new Opportunities whose score on free signals is >= min_score, best first;
+    """vidIQ volume and Breakout for today's new Opportunities scoring min_score..max_score on free signals, best first;
     each costs credits_per_phrase, reserved in api_calls (the vidIQ ledger) before the call. Stops at the daily cap, and
     when the balance (read by the balance worker, fail closed) would fall below the floor."""
     v = CFG["vidiq"]
@@ -376,6 +385,8 @@ def vidiq(db):
         reason = None
         if provisional < v["min_score"]:
             reason = f"score {provisional} on free signals is below {v['min_score']}: no vidIQ call"
+        elif provisional >= v["max_score"]:
+            reason = f"score {provisional} on free signals is already {v['max_score']} or more: no vidIQ call"
         elif not rec["search_queries"]:
             reason = "no search phrase"
         elif used + v["credits_per_phrase"] > v["credits_per_day"]:
@@ -391,7 +402,7 @@ def vidiq(db):
             elif balance - v["credits_per_phrase"] < v["credit_floor"]:
                 reason = f"vidIQ balance {balance} would fall below the credit floor {v['credit_floor']}"
         if reason:
-            signals["vidiq_volume"] = signals["vidiq_breakout"] = {"value": None, "source": reason}
+            signals["vidiq_volume"], signals["vidiq_breakout"] = ({"value": None, "source": reason} for _ in range(2))
         else:
             db.execute("INSERT INTO api_calls (day, api, n) VALUES (?, 'vidiq_credits', ?) ON CONFLICT DO UPDATE SET n = n + excluded.n",
                        (TODAY, v["credits_per_phrase"]))
@@ -401,7 +412,7 @@ def vidiq(db):
             src = f"vidIQ for {phrase!r}"
             signals["vidiq_volume"] = {"value": got["volume"], "source": f"{src}: keyword volume", "competition": got["competition"]}
             breakout = None if got["top_breakout"] is None else min(got["top_breakout"], v["breakout_cap"])
-            signals["vidiq_breakout"] = {"value": breakout, "source": f"{src}: top Shorts outlier breakout score, capped {v['breakout_cap']}x"}
+            signals["vidiq_breakout"] = {"value": breakout, "source": f"{src}: top Shorts Breakout, capped {v['breakout_cap']}x"}
         db.execute("UPDATE opportunities SET demand_signals = ?, updated_at = datetime('now') WHERE opp_id = ?", (json.dumps(signals), row["opp_id"]))
 
 
@@ -494,7 +505,9 @@ def show(db):
     for n, row in enumerate(shown, 1):
         rec = json.loads(row["record"])
         links = ", ".join(f"[{urllib.parse.urlsplit(u).hostname}]({u})" for u in rec["source_urls"])
-        out.append(f"{n}. **{row['score']:.0f}** [[{row['slug']}]] {clean(rec['working_title'])} · {links}")
+        covered = (json.loads(row["demand_signals"] or "{}").get("competitor_coverage") or {}).get("value")
+        seen_by = f" · Competitor coverage: {len(covered)} Competitor video{'s' * (len(covered) > 1)}" if covered else ""
+        out.append(f"{n}. **{row['score']:.0f}** [[{row['slug']}]] {clean(rec['working_title'])} · {links}{seen_by}")
     if not shown:
         out.append(f"- none scored {CFG['threshold']} or more today")
     write_note_section("opportunities", out)
@@ -506,6 +519,7 @@ def main():
     extract(db)
     cluster(db)
     enrich(db)
+    refresh_coverage(db)
     vidiq(db)
     score(db)
     show(db)

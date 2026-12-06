@@ -10,7 +10,8 @@ mkdir -p "$t/bin" "$SV_STATE_DIR/entries" "$VAULT/Feeds"; mkdir -m 700 "$SV_CONF
 echo test-key > "$SV_CONFIG_DIR/youtube-api"; chmod 600 "$SV_CONFIG_DIR/youtube-api"
 
 # fake claude: the balance worker answers $FAKE_BALANCE; the enrich (vidIQ) worker logs its stdin to $t/vidiq.<n> and
-# answers each phrase with $FAKE_VOLUME/$FAKE_BREAKOUT (null by default, leaving scores as free signals made them);
+# answers each phrase with $FAKE_VOLUME/$FAKE_BREAKOUT/$FAKE_COMPETITION (volume and breakout null by default, leaving
+# scores as free signals made them; "INF" becomes a bare Infinity; $FAKE_FENCE wraps the reply in a ```json fence);
 # the tool-less pass replies with $FAKE_REPLY, and call numbers listed in $t/garbage get prose instead of JSON
 cat > "$t/bin/claude" <<EOF
 #!/bin/sh
@@ -18,8 +19,10 @@ case "\$*" in
   *agents/balance.json*) echo "\${FAKE_BALANCE:-1000}"; exit 0 ;;
   *agents/enrich.json*)
     n=\$(( \$(cat "$t/vidiq-calls" 2>/dev/null || echo 0) + 1 )); echo \$n > "$t/vidiq-calls"
-    tee "$t/vidiq.\$n" | jq -R -s --argjson v "\${FAKE_VOLUME:-null}" --argjson b "\${FAKE_BREAKOUT:-null}" \
-      'split("\n") | map(select(. != "") | {query: (env.FAKE_QUERY // .), volume: \$v, competition: 40, top_breakout: \$b})'
+    tee "$t/vidiq.\$n" | jq -R -s --argjson v "\${FAKE_VOLUME:-null}" --argjson b "\${FAKE_BREAKOUT:-null}" --argjson c "\${FAKE_COMPETITION:-40}" \
+      'split("\n") | map(select(. != "") | {query: (env.FAKE_QUERY // .), volume: \$v, competition: \$c, top_breakout: \$b})' \
+      | sed 's/"INF"/Infinity/g' > "$t/vidiq-reply"
+    if [ -n "\$FAKE_FENCE" ]; then echo '\`\`\`json'; cat "$t/vidiq-reply"; echo '\`\`\`'; else cat "$t/vidiq-reply"; fi
     exit 0 ;;
 esac
 n=\$(( \$(cat "$t/calls" 2>/dev/null || echo 0) + 1 )); echo \$n > "$t/calls"
@@ -44,9 +47,17 @@ case "\$url" in
   https://www.googleapis.com/youtube/v3/playlistItems?part=snippet\&maxResults=50\&playlistId=UUcompetitorUploads0001\&key=test-key)
     echo '{"nextPageToken":"PAGE2tok","items":[{"snippet":{"title":"Old talk one","publishedAt":"2025-01-02T10:00:00Z","resourceId":{"videoId":"cmpOLD00001"}}}]}' ;;
   https://www.googleapis.com/youtube/v3/playlistItems?part=snippet\&maxResults=50\&playlistId=UUcompetitorUploads0001\&pageToken=PAGE2tok\&key=test-key)
-    echo '{"items":[{"snippet":{"title":"Old talk two","publishedAt":"2025-01-01T10:00:00Z","resourceId":{"videoId":"cmpOLD00002"}}}]}' ;;
+    echo '{"items":[{"snippet":{"title":"Old talk two","publishedAt":"2025-01-01T10:00:00Z","resourceId":{"videoId":"cmpOLD00002"}}},{"snippet":{"title":"Evil","resourceId":{"videoId":"../evil0000"}}}]}' ;;
   https://www.googleapis.com/youtube/v3/videos?part=statistics\&id=cmpOLD00001,cmpOLD00002\&key=test-key)
-    echo '{"items":[{"id":"cmpOLD00001","statistics":{"viewCount":"1200"}},{"id":"cmpOLD00002","statistics":{"viewCount":"800"}}]}' ;;
+    echo '{"items":[{"id":"cmpOLD00001","statistics":{"viewCount":"-5"}},{"id":"cmpOLD00002","statistics":{"viewCount":"800"}}]}' ;;
+  https://www.youtube.com/feeds/videos.xml?channel_id=UCcompetitor0000000000bb) exit 22 ;;
+  https://www.googleapis.com/youtube/v3/channels?part=contentDetails\&id=UCcompetitor0000000000bb\&key=test-key)
+    echo '{"items":[{"contentDetails":{"relatedPlaylists":{"uploads":"bad/playlist"}}}]}' ;;
+  https://www.youtube.com/feeds/videos.xml?channel_id=UCcompetitor0000000000cc) echo 'not xml <' ;;
+  https://www.googleapis.com/youtube/v3/channels?part=contentDetails\&id=UCcompetitor0000000000cc\&key=test-key)
+    echo '{"items":[{"contentDetails":{"relatedPlaylists":{"uploads":"UUcc0000000001"}}}]}' ;;
+  https://www.googleapis.com/youtube/v3/playlistItems?part=snippet\&maxResults=50\&playlistId=UUcc0000000001\&key=test-key)
+    echo '{"nextPageToken":"bad&token","items":[{"snippet":{"title":"CC talk","publishedAt":"2025-02-01T10:00:00Z","resourceId":{"videoId":"cmpCCC00001"}}}]}' ;;
   https://api.github.com/repos/acme/agentguard) echo '{"stargazers_count":150}' ;;
   https://api.github.com/repos/acme/agentguard/stargazers?per_page=100\&page=2)
     printf '['; i=0; while [ \$i -lt 50 ]; do [ \$i -gt 0 ] && printf ','; printf '{"starred_at":"2026-03-08T10:00:00Z"}'; i=\$((i+1)); done; echo ']' ;;
@@ -182,10 +193,12 @@ jq '.show_top = 1' "$repo/config/scoring.json" > "$t/top1.json"
 (export SV_SCORING=$t/top1.json SV_STATE_DIR=$t/state2 VAULT=$t/vault2; mkdir -p "$SV_STATE_DIR/entries"; day 2 2026-03-10)
 [ "$(sqlite3 "$t/state2/opportunities.db" "SELECT count(*) FROM videos")" = 1 ] || fail "more than show_top Opportunities proposed"
 
+[ "$(opp 'A Rust linter' "json_type(demand_signals, '$.competitor_coverage.value')")" = null ] || fail "coverage not unknown (null) before any channel was watched"
+
 # --- day 4: vidIQ only near the threshold, within the daily cap and above the credit floor; competitor watch
-printf 'UCcompetitor0000000000aa\nnot-a-channel\n' > "$SV_CONFIG_DIR/competitors.txt"; chmod 600 "$SV_CONFIG_DIR/competitors.txt"
+printf 'UCcompetitor0000000000aa\nnot-a-channel\nUCcompetitor0000000000bb\nUCcompetitor0000000000cc\n' > "$SV_CONFIG_DIR/competitors.txt"; chmod 600 "$SV_CONFIG_DIR/competitors.txt"
 rm -f "$t/vidiq-calls" "$t/vidiq".*
-FAKE_VOLUME=20000 FAKE_BREAKOUT=6 day 4 2026-03-12
+FAKE_VOLUME=20000 FAKE_BREAKOUT=6 FAKE_COMPETITION=true FAKE_FENCE=1 day 4 2026-03-12
 [ -s "$t/unlisted" ] && fail "unexpected HTTP requests: $(cat "$t/unlisted")"
 [ "$(cat "$t/vidiq-calls")" = 2 ] || fail "expected one vidIQ call per near-threshold Opportunity, got $(cat "$t/vidiq-calls")"
 # vidIQ input is exactly the record's validated search phrase: no title, claim or feed text
@@ -195,39 +208,65 @@ grep -q 'keyboard' "$t"/vidiq.* && fail "an Opportunity far below the threshold 
 opp 'A mechanical keyboard' "json_extract(demand_signals, '$.vidiq_volume.source')" | grep -q 'below' || fail "no reason for skipping vidIQ"
 [ "$(opp 'A mechanical keyboard' "json_type(demand_signals, '$.vidiq_volume.value')")" = null ] || fail "skipped vidIQ signal not null"
 [ "$(opp 'Passkeys' "json_extract(demand_signals, '$.vidiq_volume.value')")" = 20000 ] || fail "vidIQ volume not stored"
-[ "$(opp 'Passkeys' "json_extract(demand_signals, '$.vidiq_breakout.value')")" = 6 ] || fail "vidIQ outlier baseline not stored"
+[ "$(opp 'Passkeys' "json_extract(demand_signals, '$.vidiq_breakout.value')")" = 6 ] || fail "vidIQ Breakout not stored (fenced reply)"
+[ "$(opp 'Passkeys' "json_type(demand_signals, '$.vidiq_volume.competition')")" = null ] || fail "a boolean vidIQ value was kept"
+grep -q 'coding agent hijack' "$t"/vidiq.* && fail "an Opportunity already over the gate's upper bound got a vidIQ call"
+opp 'Prompt injection hijacks' "json_extract(demand_signals, '$.vidiq_volume.source')" | grep -q 'already 80' || fail "no reason for skipping vidIQ above the bound"
+opp 'Rotating API keys' "json_extract(demand_signals, '$.vidiq_volume.source')" | grep -q 'no search phrase' || fail "Opportunity without a search phrase not explained"
 opp 'Passkeys' "json_extract(score_breakdown, '$.demand.from')" | grep -q vidIQ || fail "score does not name vidIQ as a source"
 [ "$(opp 'Passkeys' state)" = Scored ] || fail "vidIQ demand did not lift the near-threshold Opportunity to Scored ($(opp 'Passkeys' score))"
 [ "$(sql "SELECT n FROM api_calls WHERE day = '2026-03-12' AND api = 'vidiq_credits'")" = 20 ] || fail "vidIQ credits not counted"
 # competitor watch: a new upload from the RSS feed is stored and marks the story it covers; the bad channel line is skipped
 [ "$(sql "SELECT title FROM competitor_videos WHERE video_id = 'cmpNEW00001'")" = 'Why passkeys beat passwords for devs' ] || fail "new competitor upload not stored"
-[ "$(sql "SELECT count(*) FROM competitor_videos")" = 3 ] || fail "first add did not backfill the full upload history"
+[ "$(sql "SELECT group_concat(video_id) FROM (SELECT video_id FROM competitor_videos ORDER BY video_id)")" = cmpCCC00001,cmpNEW00001,cmpNEW00002,cmpNEW00003,cmpOLD00001,cmpOLD00002 ] \
+  || fail "Competitor videos wrong (malformed IDs must be dropped): $(sql 'SELECT group_concat(video_id) FROM competitor_videos')"
 [ "$(sql "SELECT views FROM competitor_videos WHERE video_id = 'cmpOLD00002'")" = 800 ] || fail "backfill views not stored"
+[ "$(sql "SELECT views FROM competitor_videos WHERE video_id = 'cmpOLD00001'")" = 1300 ] || fail "a negative view count replaced the RSS views"
+[ "$(sql "SELECT typeof(views) FROM competitor_videos WHERE video_id = 'cmpNEW00002'")" = null ] || fail "non-numeric RSS views stored"
+grep -q 'evil' "$t/http.log" && fail "a malformed video ID reached videos.list"
+grep -q 'bb: RSS feed did not answer' "$t/err" || fail "silent RSS failure"
+grep -q 'cc: RSS feed is not XML' "$t/err" || fail "non-XML RSS not logged"
+grep -q 'bad/playlist' "$t/http.log" && fail "a malformed uploads playlist reached a URL"
+grep -q 'bb: no uploads playlist' "$t/err" || fail "malformed uploads playlist not logged"
+grep -q 'bad&token' "$t/http.log" && fail "a malformed page token reached a URL"
+grep -q 'cc: odd page token' "$t/err" || fail "malformed page token not logged"
 grep -q 'not-a-channel' "$t/http.log" && fail "invalid channel ID reached a URL"
 grep -q 'not-a-channel' "$t/err" || fail "invalid channel ID not logged"
-[ "$(sql "SELECT n FROM api_calls WHERE day = '2026-03-12' AND api = 'youtube_units'")" = 4 ] || fail "Data API units not counted (channels + 2 pages + videos)"
+[ "$(sql "SELECT n FROM api_calls WHERE day = '2026-03-12' AND api = 'youtube_units'")" = 7 ] || fail "Data API units not counted (aa 4, bb 1, cc 2)"
 [ "$(opp 'Passkeys' "json_extract(demand_signals, '$.competitor_coverage.value[0]')")" = cmpNEW00001 ] || fail "covered-by-competitor signal not set"
 [ "$(opp 'Comparing local' "json_extract(demand_signals, '$.competitor_coverage.value')")" = '[]' ] || fail "uncovered story not marked uncovered"
-[ "$(opp 'A Rust linter' "json_type(demand_signals, '$.competitor_coverage.value')")" = null ] || fail "coverage not unknown (null) before any channel was watched"
+# coverage is refreshed on earlier Opportunities and shown in the note
+sql "SELECT json_extract(demand_signals, '$.competitor_coverage.value') FROM opportunities WHERE first_seen = '2026-03-10' AND record LIKE '%MCP servers leak files through%'" \
+  | grep -q cmpNEW00003 || fail "a later Competitor video did not mark an earlier Opportunity"
+grep 'Passkeys replace' "$VAULT/Feeds/2026-03-12.md" | grep -q 'Competitor coverage: 1 Competitor video$' || fail "Competitor coverage not shown in the daily note"
+grep 'Comparing local' "$VAULT/Feeds/2026-03-12.md" | grep -q 'Competitor coverage' && fail "Competitor coverage shown for an uncovered story"
 day 4 2026-03-12
-grep -qE 'channels\?|playlistItems' "$t/http.log" && fail "upload history fetched again the same week"
+grep -qE 'UCcompetitor0000000000aa&key|UUcompetitorUploads0001' "$t/http.log" && fail "upload history fetched again the same week"
 grep -q 'feeds/videos.xml' "$t/http.log" || fail "RSS not checked on the daily run"
 [ "$(cat "$t/vidiq-calls")" = 2 ] || fail "a rerun called vidIQ again"
 # the credit floor (300) stops calls: 315 covers one 10-credit call, not two
-(export SV_STATE_DIR=$t/state3 VAULT=$t/vault3 FAKE_BALANCE=315 FAKE_BREAKOUT=25; mkdir -p "$SV_STATE_DIR/entries"; rm -f "$t/vidiq-calls"; day 4 2026-03-12)
+(export SV_STATE_DIR=$t/state3 VAULT=$t/vault3 FAKE_BALANCE=315 FAKE_BREAKOUT=25 FAKE_VOLUME='"INF"' FAKE_COMPETITION=-3; mkdir -p "$SV_STATE_DIR/entries"; rm -f "$t/vidiq-calls"; day 4 2026-03-12)
 [ "$(cat "$t/vidiq-calls")" = 1 ] || fail "vidIQ called below the credit floor"
 sqlite3 "$t/state3/opportunities.db" "SELECT json_extract(demand_signals, '$.vidiq_volume.source') FROM opportunities" | grep -q 'floor' || fail "floor not given as the reason"
 [ "$(sqlite3 "$t/state3/opportunities.db" "SELECT json_extract(demand_signals, '$.vidiq_breakout.value') FROM opportunities WHERE record LIKE '%Passkeys replace%'")" = 10 ] || fail "breakout not capped at 10x"
+[ "$(sqlite3 "$t/state3/opportunities.db" "SELECT json_type(demand_signals, '$.vidiq_volume.value') || json_type(demand_signals, '$.vidiq_volume.competition') FROM opportunities WHERE record LIKE '%Passkeys replace%'")" = nullnull ] \
+  || fail "an infinite or negative vidIQ value was kept"
 # an unreadable balance fails closed
 (export SV_STATE_DIR=$t/state4 VAULT=$t/vault4 FAKE_BALANCE='plenty'; mkdir -p "$SV_STATE_DIR/entries"; rm -f "$t/vidiq-calls"; day 4 2026-03-12)
 [ -e "$t/vidiq-calls" ] && fail "vidIQ called without a readable balance"
 [ "$(sqlite3 "$t/state4/opportunities.db" "SELECT state FROM opportunities WHERE record LIKE '%Passkeys replace%'")" = Idea ] || fail "fixture: Passkeys should need vidIQ to reach 70"
 # the daily cap stops calls: 10 credits a day is one call
-jq '.vidiq.credits_per_day = 10' "$repo/config/scoring.json" > "$t/cap10.json"
+jq '.vidiq.credits_per_day = 10 | .competitors.max_pages = 1' "$repo/config/scoring.json" > "$t/cap10.json"
 (export SV_SCORING=$t/cap10.json SV_STATE_DIR=$t/state5 VAULT=$t/vault5 FAKE_VOLUME=20000 FAKE_QUERY='some other phrase'; mkdir -p "$SV_STATE_DIR/entries"; rm -f "$t/vidiq-calls"; day 4 2026-03-12)
 [ "$(cat "$t/vidiq-calls")" = 1 ] || fail "vidIQ called past the daily cap"
 sqlite3 "$t/state5/opportunities.db" "SELECT json_extract(demand_signals, '$.vidiq_volume.source') FROM opportunities" | grep -q 'daily cap' || fail "cap not given as the reason"
 [ "$(sqlite3 "$t/state5/opportunities.db" "SELECT json_type(demand_signals, '$.vidiq_volume.value') FROM opportunities WHERE record LIKE '%Passkeys replace%'")" = null ] || fail "a vidIQ answer for another phrase was used"
+grep -q PAGE2tok "$t/http.log" && fail "backfill read past max_pages"
+# a failing competitor watch doesn't stop scoring
+mkdir -m 700 "$t/cfg6" "$t/cfg6/competitors.txt"; cp -p "$SV_CONFIG_DIR/youtube-api" "$t/cfg6/"
+(export SV_CONFIG_DIR=$t/cfg6 SV_STATE_DIR=$t/state6 VAULT=$t/vault6; mkdir -p "$SV_STATE_DIR/entries"; day 4 2026-03-12)
+grep -q 'competitor watch failed' "$t/err" || fail "competitor watch failure not reported"
+[ "$(sqlite3 "$t/state6/opportunities.db" "SELECT count(*) FROM opportunities WHERE score IS NOT NULL")" -gt 0 ] || fail "scoring skipped after a competitor watch failure"
 
 # a group/other-readable credential file stops the run before any model call
 chmod 644 "$SV_CONFIG_DIR/youtube-api"; calls=$(cat "$t/calls"); : > "$t/http.log"

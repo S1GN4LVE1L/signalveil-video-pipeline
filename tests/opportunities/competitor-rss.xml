@@ -15,4 +15,21 @@
   <published>2025-01-02T10:00:00+00:00</published>
   <media:group><media:community><media:statistics views="1300"/></media:community></media:group>
  </entry>
+ <entry>
+  <yt:videoId>bad id!</yt:videoId>
+  <title>Malformed id</title>
+  <published>2026-03-12T09:00:00+00:00</published>
+ </entry>
+ <entry>
+  <yt:videoId>cmpNEW00002</yt:videoId>
+  <title>A talk with odd views</title>
+  <published>2025-06-01T10:00:00+00:00</published>
+  <media:group><media:community><media:statistics views="lots"/></media:community></media:group>
+ </entry>
+ <entry>
+  <yt:videoId>cmpNEW00003</yt:videoId>
+  <title>MCP servers leak your files</title>
+  <published>2026-03-12T08:00:00+00:00</published>
+  <media:group><media:community><media:statistics views="900"/></media:community></media:group>
+ </entry>
 </feed>

@@ -1,14 +1,137 @@
 [
- {"entry_ids": [401], "working_title": "Passkeys replace passwords in developer tools", "pillar": "A_builds", "pillar_fit": 8, "visual_potential": 8,
-  "claims": [{"text": "Developer tools now accept passkeys for sign-in", "entry_id": 401}], "is_release_claim": false,
-  "source_urls": ["https://passkeys.example.com/devtools"], "search_queries": ["passkeys for developers"],
-  "format_hint": "build_walkthrough", "security_angle": "Phishing-resistant sign-in.", "risk_flags": ["none"]},
- {"entry_ids": [402], "working_title": "Comparing local LLM runners for coding", "pillar": "A_builds", "pillar_fit": 7, "visual_potential": 7,
-  "claims": [{"text": "Several local LLM runners were benchmarked on coding tasks", "entry_id": 402}], "is_release_claim": false,
-  "source_urls": ["https://runners.example.net/compare"], "search_queries": ["local llm runner"],
-  "format_hint": "build_walkthrough", "security_angle": "Code stays on your machine.", "risk_flags": ["none"]},
- {"entry_ids": [403], "working_title": "A mechanical keyboard for coding", "pillar": "A_builds", "pillar_fit": 2, "visual_potential": 2,
-  "claims": [{"text": "A new mechanical keyboard was reviewed", "entry_id": 403}], "is_release_claim": false,
-  "source_urls": ["https://keys.example.org/review"], "search_queries": ["mechanical keyboard coding"],
-  "format_hint": "short_only", "security_angle": "None really.", "risk_flags": ["none"]}
+ {
+  "entry_ids": [
+   401
+  ],
+  "working_title": "Passkeys replace passwords in developer tools",
+  "pillar": "A_builds",
+  "pillar_fit": 8,
+  "visual_potential": 8,
+  "claims": [
+   {
+    "text": "Developer tools now accept passkeys for sign-in",
+    "entry_id": 401
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://passkeys.example.com/devtools"
+  ],
+  "search_queries": [
+   "passkeys for developers"
+  ],
+  "format_hint": "build_walkthrough",
+  "security_angle": "Phishing-resistant sign-in.",
+  "risk_flags": [
+   "none"
+  ]
+ },
+ {
+  "entry_ids": [
+   402
+  ],
+  "working_title": "Comparing local LLM runners for coding",
+  "pillar": "A_builds",
+  "pillar_fit": 7,
+  "visual_potential": 7,
+  "claims": [
+   {
+    "text": "Several local LLM runners were benchmarked on coding tasks",
+    "entry_id": 402
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://runners.example.net/compare"
+  ],
+  "search_queries": [
+   "local llm runner"
+  ],
+  "format_hint": "build_walkthrough",
+  "security_angle": "Code stays on your machine.",
+  "risk_flags": [
+   "none"
+  ]
+ },
+ {
+  "entry_ids": [
+   403
+  ],
+  "working_title": "A mechanical keyboard for coding",
+  "pillar": "A_builds",
+  "pillar_fit": 2,
+  "visual_potential": 2,
+  "claims": [
+   {
+    "text": "A new mechanical keyboard was reviewed",
+    "entry_id": 403
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://keys.example.org/review"
+  ],
+  "search_queries": [
+   "mechanical keyboard coding"
+  ],
+  "format_hint": "short_only",
+  "security_angle": "None really.",
+  "risk_flags": [
+   "none"
+  ]
+ },
+ {
+  "is_release_claim": false,
+  "format_hint": "build_walkthrough",
+  "risk_flags": [
+   "none"
+  ],
+  "pillar": "A_builds",
+  "entry_ids": [
+   404
+  ],
+  "working_title": "Rotating API keys in CI pipelines",
+  "pillar_fit": 8,
+  "visual_potential": 8,
+  "claims": [
+   {
+    "text": "CI systems can rotate API keys on every build",
+    "entry_id": 404
+   }
+  ],
+  "source_urls": [
+   "https://ci.example.io/keys"
+  ],
+  "search_queries": [],
+  "security_angle": "Short-lived keys."
+ },
+ {
+  "is_release_claim": false,
+  "format_hint": "build_walkthrough",
+  "risk_flags": [
+   "none"
+  ],
+  "pillar": "A_builds",
+  "entry_ids": [
+   405,
+   406
+  ],
+  "working_title": "Prompt injection hijacks coding agents",
+  "pillar_fit": 10,
+  "visual_potential": 10,
+  "claims": [
+   {
+    "text": "A crafted README makes coding agents run attacker commands",
+    "entry_id": 405
+   }
+  ],
+  "source_urls": [
+   "https://agents.example.dev/hijack",
+   "https://aiweekly.example.com/agents-hijack"
+  ],
+  "search_queries": [
+   "coding agent hijack"
+  ],
+  "security_angle": "Agents need sandboxes."
+ }
 ]

@@ -21,6 +21,7 @@
   "youtube_search_per_day": 90,
   "vidiq": {
     "min_score": 50,
+    "max_score": 80,
     "credits_per_day": 60,
     "credit_floor": 300,
     "credits_per_phrase": 10,

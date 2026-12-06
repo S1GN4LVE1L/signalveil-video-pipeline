@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Competitor watch (plan Phase 1 step 8): uploads of the channels in $SV_CONFIG_DIR/competitors.txt into competitor_videos.
+"""Competitor watch (plan Phase 1 step 8): Competitor videos of the Competitors in $SV_CONFIG_DIR/competitors.txt into competitor_videos.
 Daily: each channel's free RSS feed (latest ~15 uploads, no quota). On first add and then weekly: the full upload history
 through the Data API (channels.list for the uploads playlist, cached; playlistItems.list pages; videos.list for views),
 1 unit per call, counted as youtube_units in api_calls. Titles are third-party text: stored for plain code and tool-less
@@ -81,7 +81,7 @@ def backfill(db, channel, playlist, key):
         stats = api(db, f"videos?part=statistics&id={','.join(ids[i:i + 50])}", key)
         for v in (stats or {}).get("items", []):
             views = str(v.get("statistics", {}).get("viewCount", ""))
-            if views.isdigit() and VIDEO_ID.fullmatch(str(v.get("id"))):
+            if views.isdigit():
                 db.execute("UPDATE competitor_videos SET views = ? WHERE video_id = ?", (int(views), v["id"]))
     return True
 
