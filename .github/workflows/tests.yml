@@ -10,6 +10,5 @@ jobs:
       - uses: actions/checkout@v4
       # always install: reconcile_test needs the sqlite3 CLI, never assume the image has it
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3
-      - run: bash tests/invariants_test.sh
-      - run: bash tests/reconcile_test.sh
-      - run: bash tests/opportunities_test.sh
+      - run: for t in tests/*_test.sh; do echo "== $t"; bash "$t" || exit 1; done
+      - run: bash tests/mutations.sh
