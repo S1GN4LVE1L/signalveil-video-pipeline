@@ -34,6 +34,14 @@ _Avoid_: Clip (for anything not cut from a parent), post, upload
 A vertical Video under one minute.
 _Avoid_: Reel, TikTok (as a noun for the video)
 
+**Roundup**:
+The weekly long Video covering the week's top 3–5 Clusters, reusing their checked Claims and Shots.
+_Avoid_: Deep dive, compilation, weekly video
+
+**Recording**:
+A screen recording or demo the Founder makes; every Roundup must contain at least one.
+_Avoid_: Footage, capture
+
 **Clip**:
 A Short cut from a parent long Video.
 _Avoid_: Highlight, excerpt
@@ -59,6 +67,10 @@ _Avoid_: Final review, publish approval
 **Founder**:
 The one person who approves at both Gates and owns the channel.
 _Avoid_: User, creator, admin
+
+**Rejection reason**:
+The optional one-word cause the Founder gives when moving an Opportunity or Script to `rejected/` (e.g. boring, wrong, covered).
+_Avoid_: Feedback, note
 
 **Attention**:
 The section at the top of the daily note listing what is waiting on, or blocked for, the Founder.

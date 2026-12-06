@@ -192,3 +192,13 @@ TubeAlfred enrichment and comment mining (v1) · shortlist full-text fetch (Doc 
 - Failures: retry once, then an Attention entry in the daily note + `notify-send`; the item stays put until the Founder acts.
 - Vocabulary: see GLOSSARY.md (Opportunity, Script, Video, Short, Clip, Shot, ...).
 - All new pipeline code lives in this repo; step 1 moves here when Phase 2 rewrites it; the Digest file is the only link to rss-signalveil.
+
+## Grill decisions (round 2, 2026-12-05)
+- Lengths: Shorts 35–50 s; long Videos 6–10 min.
+- The long Video is a weekly Roundup of the top 3–5 Clusters, reusing that week's checked Claims and Shots.
+- Timing: Opportunities scored at 06:45 (after the 06:30 Digest); reconcile timer every 15 min 07:00–23:00 picks up folder moves and starts the next stage; Clips render overnight.
+- Default `publishAt`: Shorts Mon/Wed/Fri 17:00 local, Roundup Sat 10:00; editable at Gate 2.
+- Each Roundup needs ≥1 Founder Recording (Gate 2 blocks otherwise); Shorts are original through local Shots (ADR 0003).
+- v1 is YouTube only; TikTok inbox drafts come in a later phase once the developer app is approved.
+- Rejections: optional `reason:` on files moved to `rejected/`, used as a small capped penalty on similar Clusters and sources.
+- Testing seam: every stage tested at its CLI boundary with fixture files + fixture DB in, fake `claude`/`agy`/`whisper-cli`/HTTP via PATH shims, files + DB checked out.
