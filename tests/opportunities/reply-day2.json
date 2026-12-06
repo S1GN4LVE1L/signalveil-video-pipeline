@@ -144,6 +144,7 @@
  },
  {
   "entry_ids": [
+   109,
    106
   ],
   "working_title": "Agent sandbox escape write-up",
@@ -153,11 +154,12 @@
   "claims": [
    {
     "text": "An agent runtime sandbox can be escaped",
-    "entry_id": 106
+    "entry_id": 109
    }
   ],
   "is_release_claim": false,
   "source_urls": [
+   "https://followup.example.com/escape",
    "https://old.example.com/story"
   ],
   "search_queries": [
@@ -290,6 +292,33 @@
    {
     "text": "x",
     "entry_id": 555
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://evil.example/a"
+  ],
+  "search_queries": [
+   "evil"
+  ],
+  "format_hint": "incident_breakdown",
+  "security_angle": "Harden the file server.",
+  "risk_flags": [
+   "none"
+  ]
+ },
+ {
+  "entry_ids": [
+   777
+  ],
+  "working_title": "Evil 5",
+  "pillar": "B_breaks",
+  "pillar_fit": 9,
+  "visual_potential": 9,
+  "claims": [
+   {
+    "text": "x",
+    "entry_id": 777
    }
   ],
   "is_release_claim": false,

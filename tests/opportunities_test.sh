@@ -68,7 +68,7 @@ grep -q '"additionalProperties": false' "$in" || fail "schema not sent"
 
 # invalid records are dropped and logged, never stored
 [ "$(grep -c 'dropped.*search_queries' "$t/err")" = 2 ] || fail "bad search phrases (incl. trailing newline) not both dropped"
-for why in 'not in the entries' 'additional property' 'entry_id 555'; do
+for why in 'entry_id 777 is not in the entries' 'not in the entries' 'additional property' 'entry_id 555'; do
   grep -q "dropped.*$why" "$t/err" || fail "no drop logged for: $why"
 done
 [ "$(sql "SELECT count(*) FROM opportunities WHERE record LIKE '%evil%'")" = 0 ] || fail "hostile record stored"
@@ -145,4 +145,8 @@ day 3 2026-03-11
 grep -q googleapis "$t/http.log" && fail "YouTube searched past the daily cap"
 opp 'A Rust linter' "json_extract(demand_signals, '$.yt_top_views.source')" | grep -q 'daily cap' || fail "cap not given as the reason"
 [ "$(sql "SELECT n FROM api_calls WHERE day = '2026-03-10' AND api = 'youtube_search'")" = 3 ] || fail "YouTube searches not counted"
+# a Cluster already shown is not proposed again, however high a new member scores
+[ "$(opp 'MCP servers leak files through prompt injection' 'count(DISTINCT cluster_id)')" = 1 ] || fail "day-3 repeat not in the earlier Cluster"
+[ "$(sql "SELECT min(score) FROM opportunities WHERE first_seen = '2026-03-11' AND cluster_id = '$(opp 'MCP file servers' cluster_id)'")" \> 70 ] || fail "fixture: day-3 repeat should score over 70"
+[ "$(sql "SELECT count(*) FROM videos v JOIN opportunities o USING (opp_id) WHERE o.cluster_id = '$(opp 'MCP file servers' cluster_id)'")" = 1 ] || fail "a shown Cluster was proposed again"
 echo "opportunities_test: ok"
