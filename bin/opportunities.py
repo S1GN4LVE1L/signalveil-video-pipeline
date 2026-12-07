@@ -16,8 +16,7 @@ Env: see lib/svdb.py; SV_CONFIG_DIR (credential files, holds youtube-api); SV_SC
 import datetime, hashlib, json, math, os, pathlib, re, subprocess, sys, urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
-from svdb import QUEUE, REPO, STATE, TODAY, connect, fetch, write_note_section
-from competitors import SHORT
+from svdb import QUEUE, REPO, SHORT, STATE, TODAY, connect, fetch, write_note_section
 
 CFG = json.loads(pathlib.Path(os.environ.get("SV_SCORING") or REPO / "config/scoring.json").read_text())
 SCHEMA = json.loads((REPO / "schemas/opportunity.schema.json").read_text())
@@ -333,7 +332,7 @@ def competitor_coverage(db, rec):
 
 def breakout(db, covered):
     """Breakout of an Opportunity: the highest views / its Competitor's median views (competitors.py's baseline) among the
-    Shorts in its Competitor coverage, capped at breakout.cap. Unknown (null, with why) without coverage or a baseline above 0."""
+    Competitor Shorts in its Competitor coverage, capped at breakout.cap. Unknown (null, with why) without coverage or a baseline above 0."""
     cap = CFG["breakout"]["cap"]
     if not covered:
         return {"value": None, "source": "no Competitor coverage"}
@@ -341,7 +340,7 @@ def breakout(db, covered):
         f"""SELECT v.video_id, v.views, c.median_views FROM competitor_videos v JOIN competitor_channels c USING (channel_id)
         WHERE v.video_id IN ({",".join("?" * len(covered))}) AND v.views IS NOT NULL AND v.{SHORT} AND c.median_views > 0""", covered)), default=None)
     if best is None:
-        return {"value": None, "source": "no Breakout baseline or Short with known views in its Competitor coverage"}
+        return {"value": None, "source": "no Breakout baseline or Competitor Short with known views in its Competitor coverage"}
     ratio, video_id = best
     return {"value": round(min(ratio, cap), 2), "source": f"Breakout of Competitor video {video_id} (views / its Competitor's median), capped {cap}x"}
 
