@@ -298,6 +298,7 @@ grep -q 'id=cmpCCC00001' "$t/http.log" && fail "an unanswered duration was asked
 grep -q 'id=cmpCCC00001' "$t/http.log" && fail "an unanswered duration was asked again the next day"
 : > "$t/http.log"; SV_TODAY=2026-03-19 "$repo/bin/competitors.py" 2>/dev/null
 grep -q 'id=cmpCCC00001' "$t/http.log" || fail "an unanswered duration was not asked again after backfill_days"
+grep -q 'id=cmpNEW00001' "$t/http.log" && fail "a known duration was asked again"
 [ -s "$t/unlisted" ] && fail "unexpected HTTP requests: $(cat "$t/unlisted")"
 # the credit floor (300) stops calls on the balance actually left, estimating the next call at the largest charge seen:
 # 335 less a 20-credit call is 315, too little for another 20 (estimating 10 would allow it and overshoot to 295)
