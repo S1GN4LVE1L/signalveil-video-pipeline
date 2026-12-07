@@ -18,7 +18,7 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents
 
 ## Working here
 
-- Tests: `for t in tests/*_test.sh; do bash $t; done` (CI runs each). Mutation-check guards with `tests/mutate.sh`. Review rules: `CODING_STANDARDS.md`.
+- Tests: `for t in tests/*_test.sh; do bash $t; done` (CI runs each). Mutation checks: `tests/mutations.sh` (CI runs it; one `m` line per guard). Review rules: `CODING_STANDARDS.md`.
 - Sandbox: commit signing (1Password agent), `gh` and `todo` only work with the sandbox off. `$TMPDIR` differs in and out of the sandbox, so never share temp files between the two.
 - Stage files by path, never `git add -A`: the untracked dotfiles (`.bashrc`, `.idea`, `.mcp.json`…) are sandbox placeholders.
 - Every model call goes through `bin/sv-claude <worker>`; tests point `$CLAUDE` at a fake (sv-claude ignores PATH). `invariants_test.sh` fails on any other caller.
