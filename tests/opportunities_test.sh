@@ -59,6 +59,8 @@ case "\$url" in
     echo '{"items":[{"id":"cmpOLD00001","statistics":{"viewCount":"-5"},"contentDetails":{"duration":"PT45S"}},{"id":"cmpOLD00002","statistics":{"viewCount":"800"},"contentDetails":{"duration":"PT50S"}}]}' ;;
   https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics\&id=cmpNEW00001,cmpNEW00002,cmpNEW00003,cmpNEW00004,cmpNEW00005\&key=test-key)
     printf '{"items":[%s]}\n' '{"id":"cmpNEW00001","contentDetails":{"duration":"PT30S"}},{"id":"cmpNEW00002","contentDetails":{"duration":"PT40S"}},{"id":"cmpNEW00003","contentDetails":{"duration":"PT1M"}},{"id":"cmpNEW00004","contentDetails":{"duration":"PT50S"}},{"id":"cmpNEW00005","contentDetails":{"duration":"PT20M5S"}}' ;;
+  https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics\&id=cmpNEW00001,cmpNEW00002,cmpNEW00003,cmpNEW00004,cmpNEW00005,cmpOLD00001\&key=test-key)
+    echo '{"items":[{"id":"cmpNEW00001","contentDetails":{"duration":"PT30S"}},{"id":"cmpNEW00003","contentDetails":{"duration":"PT1M"}},{"id":"cmpOLD00001","contentDetails":{"duration":"PT45S"}}]}' ;;
   https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics\&id=cmpCCC00001\&key=test-key) echo '{"items":[]}' ;;
   https://www.youtube.com/feeds/videos.xml?channel_id=UCcompetitor0000000000dd) exit 22 ;;
   https://www.googleapis.com/youtube/v3/channels?part=contentDetails\&id=UCcompetitor0000000000dd\&key=test-key)
@@ -312,6 +314,7 @@ jq '.vidiq.credits_per_day = 40 | .competitors.max_pages = 1' "$repo/config/scor
 (export SV_SCORING=$t/cap40.json SV_STATE_DIR=$t/state5 VAULT=$t/vault5 FAKE_VOLUME=20000 FAKE_QUERY='some other phrase' FAKE_DRAIN=25 FAKE_RSS_VIEWS=0; mkdir -p "$SV_STATE_DIR/entries"; rm -f "$t/vidiq-calls"; day 4 2026-03-12)
 [ "$(cat "$t/vidiq-calls")" = 1 ] || fail "vidIQ called past the daily cap"
 [ "$(sqlite3 "$t/state5/opportunities.db" "SELECT n FROM api_calls WHERE api = 'vidiq_credits'")" = 25 ] || fail "ledger not corrected to the 25 credits charged"
+[ "$(sqlite3 "$t/state5/opportunities.db" "SELECT median_views FROM competitor_channels WHERE channel_id = 'UCcompetitor0000000000aa'")" = 0.0 ] || fail "fixture: state5 baseline should be 0"
 # every view count 0: no Breakout baseline, so a covered Opportunity's Breakout is unknown, not a division by zero
 sqlite3 "$t/state5/opportunities.db" "SELECT json_extract(demand_signals, '$.breakout.source') FROM opportunities WHERE record LIKE '%Passkeys replace%'" | grep -q 'no Breakout baseline' \
   || fail "Breakout with a zero baseline not unknown"
