@@ -24,11 +24,14 @@
     "max_score": 80,
     "credits_per_day": 60,
     "credit_floor": 300,
-    "credits_per_phrase": 10,
-    "breakout_cap": 10
+    "credits_per_phrase": 10
+  },
+  "breakout": {
+    "cap": 10
   },
   "competitors": {
     "coverage_days": 14,
+    "coverage_jaccard": 0.4,
     "backfill_days": 7,
     "max_pages": 20
   }

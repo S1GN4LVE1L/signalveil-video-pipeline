@@ -22,13 +22,13 @@
  </entry>
  <entry>
   <yt:videoId>cmpNEW00002</yt:videoId>
-  <title>A talk with odd views</title>
-  <published>2025-06-01T10:00:00+00:00</published>
+  <title>Local LLM runners for coding compared</title>
+  <published>2026-03-10T10:00:00+00:00</published>
   <media:group><media:community><media:statistics views="lots"/></media:community></media:group>
  </entry>
  <entry>
   <yt:videoId>cmpNEW00003</yt:videoId>
-  <title>MCP servers leak files through prompt injection attacks</title>
+  <title>MCP servers leak files through prompts</title>
   <published>2026-03-12T08:00:00+00:00</published>
   <media:group><media:community><media:statistics views="900"/></media:community></media:group>
  </entry>
@@ -37,5 +37,11 @@
   <title>A mechanical keyboard for coding, reviewed</title>
   <published>2026-03-12T07:00:00+00:00</published>
   <media:group><media:community><media:statistics views="50000"/></media:community></media:group>
+ </entry>
+ <entry>
+  <yt:videoId>cmpNEW00005</yt:videoId>
+  <title>Passkeys replace passwords in developer tools, the full talk</title>
+  <published>2026-03-11T09:00:00+00:00</published>
+  <media:group><media:community><media:statistics views="900000"/></media:community></media:group>
  </entry>
 </feed>
