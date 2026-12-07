@@ -128,7 +128,8 @@ def script_file(db, slug, title):
     if row["hold"]:
         lines += [clean(row["hold"]), ""]
     if s:
-        lines += ["## Hook", clean(s["hook"]), "", "## Narration", clean(s["narration"]), "", "## Claims"]
+        # quoted: a model line must never read as a `reason:` or frontmatter line
+        lines += ["## Hook", "> " + clean(s["hook"]), "", "## Narration", "> " + clean(s["narration"]), "", "## Claims"]
         for i, c in enumerate(s["claims"], 1):
             x = verdicts.get(i)
             judged = f" {x['verdict'].replace('_', ' ')}" + (f': "{clean(x['quote'])}"' if x["quote"].strip() else "") if x else ""
@@ -148,14 +149,20 @@ def main():
     db = connect()
     # no transaction spans a model call or fetch; each step's UPDATE checks the state it started from
     for row in db.execute("SELECT v.slug, o.record FROM videos v JOIN opportunities o USING (opp_id) WHERE v.state = 'approved'").fetchall():
-        s, hold = write(row)
+        try:
+            s, hold = write(row)
+        except Exception as e:  # one bad Video must not stop the others, nor be retried forever
+            s, hold = None, f"Script held at Gate 1: Script writer failed ({type(e).__name__})"
         db.execute("INSERT OR REPLACE INTO scripts (slug, script, hold) VALUES (?, ?, ?)", (row["slug"], s and json.dumps(s), hold))
         db.execute("UPDATE videos SET state = ?, updated_at = datetime('now') WHERE slug = ? AND state = 'approved'",
                    ("flagged" if hold else "scripted", row["slug"]))
         script_file(db, row["slug"], json.loads(row["record"])["working_title"])
     for row in db.execute("""SELECT v.slug, o.record, s.script FROM videos v JOIN opportunities o USING (opp_id) JOIN scripts s USING (slug)
                              WHERE v.state = 'scripted'""").fetchall():
-        verdicts, hold = judge(json.loads(row["script"]))
+        try:
+            verdicts, hold = judge(json.loads(row["script"]))
+        except Exception as e:  # e.g. a source page that isn't UTF-8
+            verdicts, hold = None, f"Script held at Gate 1: could not judge it ({type(e).__name__})"
         db.execute("UPDATE scripts SET verdicts = ?, hold = ?, updated_at = datetime('now') WHERE slug = ?",
                    (verdicts and json.dumps(verdicts), hold, row["slug"]))
         db.execute("UPDATE videos SET state = ?, updated_at = datetime('now') WHERE slug = ? AND state = 'scripted'",

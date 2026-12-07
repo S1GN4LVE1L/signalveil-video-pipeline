@@ -155,6 +155,15 @@ m $SC 'if x["verdict"] != "not_found" and not quote:' 'if False:' $ST "quote req
 m $SC 'elif quote and quote not in sources[' 'elif False and quote not in sources[' $ST "quote is in its source"
 m $SC 'for x in v if x["verdict"] != "supported"]' 'for x in v if False]' $ST "unsupported Claims hold"
 m $SC 'ask("judge", text' 'ask("enrich", text' $ST "judge is tool-less"
+m $SC 'ask("script", text' 'ask("enrich", text' $ST "writer is tool-less"
+m $SC '            verdicts, hold = judge(json.loads(row["script"]))
+        except Exception' '            verdicts, hold = judge(json.loads(row["script"]))
+        except ZeroDivisionError' $ST "a bad Video holds, the run goes on"
+m $SC '            s, hold = write(row)
+        except Exception' '            s, hold = write(row)
+        except ZeroDivisionError' $ST "a broken record holds, the run goes on"
+m $SC '"> " + clean(s["hook"])' 'clean(s["hook"])' $ST "hook can't plant a reason line"
+m $SC '"> " + clean(s["narration"])' 'clean(s["narration"])' $ST "narration can't plant a state line"
 m $SC '("flagged" if hold else "judged", row["slug"])' '("judged", row["slug"])' $ST "a hold is flagged"
 m $R 'return attention(db, slug, held["hold"], new) if held' 'return None if held' $ST "held Script stays in Attention"
 
