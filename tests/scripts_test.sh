@@ -179,7 +179,7 @@ c12='{"claim":1,"source_url":"https://sec.example.com/mcp-leak"},{"claim":2,"sou
 for s in '{"hook":"h","narration":"n","claims":['"$c12"',{"claim":3,"source_url":"https://sec.example.com/mcp-leak"}]}' \
          '{"hook":"h","narration":"n","claims":['"$c12"',{"claim":1,"source_url":"https://evil.example/x"}]}' \
          '{"hook":"h","narration":"n","claims":[{"claim":1,"source_url":"https://sec.example.com/mcp-leak"}]}' \
-         '{"hook":"h","claims":[{"claim":1,"source_url":"https://sec.example.com/mcp-leak"}]}' \
+         '{"hook":"h","claims":['"$c12"']}' \
          'Here is your script!'; do
   i=$(( ${i:-0} + 1 )); picked "w-$i"; reply script.json "$s"; wc=$(calls writer) jc=$(calls judge); : > "$t/http.log"; run
   [ "$(state w-$i)" = flagged ] || fail "writer reply $i did not hold the Script"
