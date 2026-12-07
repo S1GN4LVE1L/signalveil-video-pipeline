@@ -11,14 +11,16 @@ q=$VAULT/VideoQueue note=$VAULT/Feeds/2026-03-09.md
 sql() { sqlite3 "$SV_STATE_DIR/opportunities.db" "$1"; }
 
 # fake claude: the writer (stdin holds <opportunity>) replies with $FAKE_SCRIPT, the judge (stdin holds <sources>) with
-# $FAKE_JUDGE; each call's stdin and args are kept as $t/<worker>.<n>, $t/<worker>-args.<n>
+# $FAKE_JUDGE; each call's stdin and args are kept as $t/<worker>.<n>, $t/<worker>-args.<n>. $HOOK_writer / $HOOK_judge
+# run during that call (the Founder acting meanwhile); $FAKE_EXIT is its exit status
 cat > "$t/bin/claude" <<EOF
 #!/bin/sh
 cat > "$t/in"
 if grep -q '<opportunity>' "$t/in"; then w=writer r=\$FAKE_SCRIPT; else w=judge r=\$FAKE_JUDGE; fi
 n=\$(( \$(cat "$t/\$w-calls" 2>/dev/null || echo 0) + 1 )); echo \$n > "$t/\$w-calls"
 mv "$t/in" "$t/\$w.\$n"; printf '%s\n' "\$@" > "$t/\$w-args.\$n"
-cat "\$r"
+h=\$(printenv HOOK_\$w); [ -z "\$h" ] || sh -c "\$h"
+cat "\$r"; exit \${FAKE_EXIT:-0}
 EOF
 # fake curl: reads its -K config from stdin, logs the URL, serves the fixture pages; anything else fails
 cat > "$t/bin/curl" <<EOF
@@ -26,7 +28,10 @@ cat > "$t/bin/curl" <<EOF
 url=\$(sed -n 's/^url = "\(.*\)"\$/\1/p'); echo "\$url" >> "$t/http.log"
 case "\$url" in
   https://sec.example.com/mcp-leak) cat "$t/page-sec.html" ;;
-  https://bin.example.com/x) printf '\377\376x' ;;
+  https://bin.example.net/x) printf '\377\376x' ;;
+  # 3 MB, three times the byte cap, cut mid-character; the marker is written only if the whole body was read
+  https://big.example.net/x) printf '<p>Version 2.1 fixes the leak in token handling.<p>'; yes é | head -c 3000000 && echo done > "$t/big-done" ;;
+  https://news.example.net/x|https://docs.example.com/x) echo '<p>Version 2.1 fixes the leak in token handling.</p>' ;;
   https://github.com/acme/mcp/releases) echo '<html><body><h1>v2.1</h1><p>Version 2.1 fixes the leak in token handling.</p></body></html>' ;;
   *) exit 22 ;;
 esac
@@ -46,6 +51,12 @@ picked() {
   printf -- '---\ntitle: %s\nopp_id: opp-%s\nstate: approved\n---\n# %s\n' "$1" "$1" "$1" > "$q/approved/$1.md"
 }
 state() { sql "SELECT state FROM videos WHERE slug = '$1'"; }
+# swap <record or Script JSON> <url>: the GitHub source becomes <url> (JSON-escaped); a record stops being a release
+swap() { python3 -c 'import json, sys
+o = json.loads(sys.argv[1]); f = lambda u: sys.argv[2] if u == "https://github.com/acme/mcp/releases" else u
+if "source_urls" in o: o["source_urls"] = [f(u) for u in o["source_urls"]]; o["is_release_claim"] = False
+for c in o["claims"]: c.update({"source_url": f(c["source_url"])} if "source_url" in c else {})
+print(json.dumps(o))' "$1" "$2"; }
 hold() { sql "SELECT hold FROM scripts WHERE slug = '$1'"; }
 reply() { printf '%s\n' "$2" > "$t/$1"; }
 calls() { cat "$t/$1-calls" 2>/dev/null || echo 0; }
@@ -53,7 +64,8 @@ run() { "$repo/bin/scripts.py" 2> "$t/err" || { cat "$t/err"; fail "scripts.py e
 export FAKE_SCRIPT=$t/script.json FAKE_JUDGE=$t/judge.json
 good_script='{"hook":"Your MCP server may be handing out your tokens.","narration":"A file server for MCP hands tokens to any client. Version 2.1 fixes it, so update now.","claims":[{"claim":1,"source_url":"https://sec.example.com/mcp-leak"},{"claim":2,"source_url":"https://github.com/acme/mcp/releases"}]}'
 q1='The MCP file server exposes tokens to any client that connects.' q2='Version 2.1 fixes the leak in token handling.'
-verdicts() { printf '[{"claim":1,"verdict":"supported","quote":"%s"},{"claim":2,"verdict":"%s","quote":"%s"}]' "$q1" "$1" "$2"; }
+# verdicts <Claim 2 verdict> <its quote> [unbacked statements, a JSON list body]
+verdicts() { printf '{"claims":[{"claim":1,"verdict":"supported","quote":"%s"},{"claim":2,"verdict":"%s","quote":"%s"}],"unbacked":[%s]}' "$q1" "$1" "$2" "${3:-}"; }
 "$repo/bin/reconcile.py" 2>/dev/null   # creates the schema
 
 # --- an approved Opportunity becomes a Script, every Claim sourced, waiting at Gate 1
@@ -69,6 +81,7 @@ grep -q '^## Claims$' "$f" || fail "Script file has no Claims"
 grep -qF '1. The MCP file server exposes tokens to any client (source: https://sec.example.com/mcp-leak) supported: "The MCP file server exposes' "$f" || fail "Claim 1 not shown with its source, verdict and quote"
 grep -qF '2. Version 2.1 fixes the leak (source: https://github.com/acme/mcp/releases) supported' "$f" || fail "Claim 2 not shown with its source"
 grep -q '^opp_id: opp-good$' "$f" || fail "frontmatter lost"
+grep -q '^state: judged$' "$f" || fail "Script file frontmatter state not written"
 grep -q 'Your MCP server may be handing out your tokens.' "$f" || fail "hook not in the Script file"
 # only the cited sources were fetched: not the Opportunity's uncited URL, not the URL inside the hostile page
 [ "$(sort "$t/http.log")" = "$(printf 'https://github.com/acme/mcp/releases\nhttps://sec.example.com/mcp-leak')" ] || fail "fetched other than the cited sources: $(cat "$t/http.log")"
@@ -110,18 +123,44 @@ for v in contradicted unsupported not_found; do
 done
 "$repo/bin/reconcile.py" 2>/dev/null; "$repo/bin/reconcile.py" 2>/dev/null
 [ -f "$q/flagged/held-contradicted.md" ] || fail "held Script not moved to flagged/"
-grep -qF "held-contradicted]]: Script held at Gate 1: Claim 2 contradicted by its source: \"$q2\"" "$note" || fail "held Script's quote not in Attention after two reconciles"
+grep -qF "held-contradicted]]: Script Held before Gate 1: Claim 2 contradicted by its source: \"$q2\"" "$note" || fail "held Script's quote not in Attention after two reconciles"
 [ "$(grep -c 'held-contradicted' "$t/notified")" = 1 ] || fail "held Script not notified exactly once"
 grep -qF "contradicted: \"$q2\"" "$q/flagged/held-contradicted.md" || fail "held Script file lacks the judge's verdict and quote"
+grep -q 'to approved/ to send it back to the Script writer' "$q/flagged/held-contradicted.md" || fail "held Script file lacks its way out"
+grep -iq -e flagged -e escalat -e 'at Gate 1' <<< "$(sql 'SELECT message FROM attention')" && fail "Attention uses an _Avoid_ word"
+
+# --- a Held Script moved to rejected/ is rejected; moved to approved/ it goes back to the Script writer
+mkdir -p "$q/rejected"; mv "$q/flagged/held-unsupported.md" "$q/rejected/"; printf 'reason: wrong\n' >> "$q/rejected/held-unsupported.md"
+mv "$q/flagged/held-contradicted.md" "$q/approved/"
+"$repo/bin/reconcile.py" 2>/dev/null
+[ "$(state held-unsupported)|$(sql "SELECT rejection_reason FROM videos WHERE slug = 'held-unsupported'")" = "rejected|wrong" ] \
+  || fail "Held Script moved to rejected/ not rejected: $(state held-unsupported)"
+[ "$(state held-contradicted)" = approved ] || fail "Held Script moved to approved/ not sent back to the writer: $(state held-contradicted)"
+[ -z "$(hold held-contradicted)" ] || fail "hold not cleared when sent back to the writer"
+grep -q 'held-contradicted]]' "$note" && fail "sent-back Script still in Attention"
+grep -q 'held-unsupported]]' "$note" && fail "rejected Script still in Attention"
+[ -f "$q/approved/held-contradicted.md" ] || fail "sent-back Script file not in approved/"
+reply judge.json "$(verdicts supported "$q2")"; w=$(calls writer); run
+[ "$(calls writer)" = $((w + 1)) ] || fail "sent-back Script not rewritten"
+[ "$(state held-contradicted)" = judged ] || fail "rewritten Script not judged: $(state held-contradicted) $(hold held-contradicted)"
+"$repo/bin/reconcile.py" 2>/dev/null
+[ -f "$q/pending/held-contradicted.md" ] || fail "rewritten Script not moved to pending/ for Gate 1"
+mv "$q/flagged/held-not_found.md" "$q/pending/"; "$repo/bin/reconcile.py" 2>/dev/null
+[ "$(state held-not_found)" = flagged ] || fail "Held Script moved to pending/ changed state"
+grep -qF 'held-not_found]]: moved to pending/ while Held;' "$note" || fail "refused move of a Held Script not explained in glossary words"
+mv "$q/pending/held-not_found.md" "$q/flagged/"; "$repo/bin/reconcile.py" 2>/dev/null
 
 # --- malformed or empty judge output holds the Script, after one retry
 bad=("Sure, all supported!" ""
-  '[{"claim":1,"verdict":"supported","quote":"'"$q1"'"}]'
+  '{"claims":[{"claim":1,"verdict":"supported","quote":"'"$q1"'"}],"unbacked":[]}'
   "$(verdicts supported "$q2" | sed 's/"claim":2/"claim":1/')"
+  "$(verdicts supported "$q2" | sed 's/,"unbacked":\[\]//')"
+  "$(verdicts supported "$q2" '"Version 3 ships today."')"
   "$(verdicts probably "$q2")"
   "$(verdicts supported 'Version 3 ships today.')"
   "$(verdicts supported '')"
-  "$(verdicts supported "$q2" | sed 's/}]$/,"extra":1}]/')")
+  "$(verdicts supported "$q2" | sed 's/}],"unbacked"/,"extra":1}],"unbacked"/')"
+  '[{"claim":1,"verdict":"supported","quote":"'"$q1"'"},{"claim":2,"verdict":"supported","quote":"'"$q2"'"}]')
 for i in "${!bad[@]}"; do
   picked "bad-$i"; reply judge.json "${bad[$i]}"; jc=$(calls judge); run
   [ "$(state bad-$i)" = flagged ] || fail "judge reply $i (${bad[$i]:0:40}) did not hold the Script"
@@ -129,9 +168,17 @@ for i in "${!bad[@]}"; do
   hold "bad-$i" | grep -q 'judge reply unusable' || fail "judge reply $i hold unexplained: $(hold bad-$i)"
 done
 
+# --- the judge's list of hook or narration statements no Claim backs holds the Script, quoted
+picked unbacked; reply judge.json "$(verdicts supported "$q2" '"Version 2.1 fixes it"')"; run
+[ "$(state unbacked)" = flagged ] || fail "unbacked narration did not hold the Script"
+hold unbacked | grep -qF 'not backed by a Claim: "Version 2.1 fixes it"' || fail "unbacked statement not in the hold: $(hold unbacked)"
+grep -q 'A file server for MCP hands tokens' "$t/judge.$(calls judge)" || fail "judge did not get the narration"
+
 # --- the writer: a Claim outside the Opportunity, a source it doesn't list, or prose holds the Script after one retry
-for s in '{"hook":"h","narration":"n","claims":[{"claim":3,"source_url":"https://sec.example.com/mcp-leak"}]}' \
-         '{"hook":"h","narration":"n","claims":[{"claim":1,"source_url":"https://evil.example/x"}]}' \
+c12='{"claim":1,"source_url":"https://sec.example.com/mcp-leak"},{"claim":2,"source_url":"https://github.com/acme/mcp/releases"}'
+for s in '{"hook":"h","narration":"n","claims":['"$c12"',{"claim":3,"source_url":"https://sec.example.com/mcp-leak"}]}' \
+         '{"hook":"h","narration":"n","claims":['"$c12"',{"claim":1,"source_url":"https://evil.example/x"}]}' \
+         '{"hook":"h","narration":"n","claims":[{"claim":1,"source_url":"https://sec.example.com/mcp-leak"}]}' \
          '{"hook":"h","claims":[{"claim":1,"source_url":"https://sec.example.com/mcp-leak"}]}' \
          'Here is your script!'; do
   i=$(( ${i:-0} + 1 )); picked "w-$i"; reply script.json "$s"; wc=$(calls writer) jc=$(calls judge); : > "$t/http.log"; run
@@ -143,25 +190,60 @@ done
 
 # --- a source that can't be fetched, or isn't http(s), holds the Script without judging it
 reply judge.json "$(verdicts supported "$q2")"; jc=$(calls judge)
-picked gone "$(sed 's#https://github.com/acme/mcp/releases#https://gone.example.com/x#' <<< "$rec")"
-reply script.json "$(sed 's#https://github.com/acme/mcp/releases#https://gone.example.com/x#' <<< "$good_script")"; run
+picked gone "$(swap "$rec" https://gone.example.net/x)"; reply script.json "$(swap "$good_script" https://gone.example.net/x)"; run
 [ "$(state gone)" = flagged ] || fail "unfetchable source did not hold the Script"
-hold gone | grep -q 'could not fetch https://gone.example.com/x' || fail "unfetchable source not named: $(hold gone)"
-picked local "$(sed 's#https://github.com/acme/mcp/releases#file:///etc/passwd#' <<< "$rec")"
-reply script.json "$(sed 's#https://github.com/acme/mcp/releases#file:///etc/passwd#' <<< "$good_script")"; run
-[ "$(state local)" = flagged ] || fail "non-http(s) source did not hold the Script"
-grep -q 'file:' "$t/http.log" && fail "non-http(s) source fetched"
+hold gone | grep -q 'could not fetch https://gone.example.net/x' || fail "unfetchable source not named: $(hold gone)"
 [ "$(calls judge)" = "$jc" ] || fail "judged a Script with an unfetched source"
+# only plain https links are fetched: not http, file, or a link that could break out of curl's quoted config line
+for u in 'file:///etc/passwd' 'http://plain.example.net/x' 'https://q.example.net/a"b' 'https://q.example.net/a\b' 'https://q.example.net/a<b'; do
+  i=$(( ${i:-0} + 1 )); : > "$t/http.log"; picked "url-$i" "$(swap "$rec" "$u")"; reply script.json "$(swap "$good_script" "$u")"; run
+  [ "$(state url-$i)" = flagged ] || fail "source $u did not hold the Script"
+  hold "url-$i" | grep -q 'is not a plain https link' || fail "source $u: hold unexplained: $(hold url-$i)"
+  [ -s "$t/http.log" ] && fail "source $u: fetched $(cat "$t/http.log")"
+  [ "$(calls judge)" = "$jc" ] || fail "source $u: judged anyway"
+done
+
+# --- Gate 1 rule checks hold the Script before any fetch: fewer than 2 source domains, a release without a primary source
+picked one-domain "$(swap "$rec" https://docs.example.com/x)"; reply script.json "$(swap "$good_script" https://docs.example.com/x)"
+: > "$t/http.log"; run
+[ "$(state one-domain)" = flagged ] || fail "Script with one source domain not held"
+hold one-domain | grep -q 'fewer than 2 independent domains' || fail "one-domain hold unexplained: $(hold one-domain)"
+picked no-primary "$(swap "$rec" https://news.example.net/x | sed 's/"is_release_claim": false/"is_release_claim": true/')"
+reply script.json "$(swap "$good_script" https://news.example.net/x)"; run
+[ "$(state no-primary)" = flagged ] || fail "release without a primary source not held"
+hold no-primary | grep -q 'a release with no primary source' || fail "no-primary hold unexplained: $(hold no-primary)"
+[ -s "$t/http.log" ] && fail "rule-held Scripts fetched $(cat "$t/http.log")"
+[ "$(calls judge)" = "$jc" ] || fail "rule-held Script judged"
+# the same sources, not a release: judged; the download stops at the byte cap, a cut character dropped
+picked not-release "$(swap "$rec" https://big.example.net/x)"; reply script.json "$(swap "$good_script" https://big.example.net/x)"; run
+[ "$(state not-release)" = judged ] || fail "non-release Script from non-primary sources not judged: $(state not-release) $(hold not-release)"
+[ -e "$t/big-done" ] && fail "a 3 MB source was downloaded whole"
+
+# --- the writer must cite every Claim (above); a failing claude call holds even if it printed a usable reply
+picked exits; reply script.json "$good_script"; reply judge.json "$(verdicts supported "$q2")"; FAKE_EXIT=1 run
+[ "$(state exits)" = flagged ] || fail "a claude call that exited non-zero was used"
+
+# --- a Founder move during a model call wins: the step's UPDATE checks the state it started from
+picked race-w; HOOK_writer="sqlite3 $SV_STATE_DIR/opportunities.db \"UPDATE videos SET state = 'rejected' WHERE slug = 'race-w'\"" run
+[ "$(state race-w)" = rejected ] || fail "writer overwrote a state changed during its call: $(state race-w)"
+picked race-j; HOOK_judge="sqlite3 $SV_STATE_DIR/opportunities.db \"UPDATE videos SET state = 'rejected' WHERE slug = 'race-j'\"" run
+[ "$(state race-j)" = rejected ] || fail "judge overwrote a state changed during its call: $(state race-j)"
+
+# --- the Script file goes where the DB says it is: no folder yet, a Held Script's goes to flagged/
+picked nofolder; sql "UPDATE videos SET folder = NULL WHERE slug = 'nofolder'"; rm "$q/approved/nofolder.md"
+reply script.json 'Here is your script!'; run
+[ -f "$q/flagged/nofolder.md" ] && [ ! -e "$q/approved/nofolder.md" ] || fail "Script file not put where its state belongs"
+reply script.json "$good_script"
 
 # a source page that isn't UTF-8, or a broken Opportunity record, holds that Script; the run goes on
-picked binary "$(sed 's#https://github.com/acme/mcp/releases#https://bin.example.com/x#' <<< "$rec")"; picked after-binary
-reply script.json "$(sed 's#https://github.com/acme/mcp/releases#https://bin.example.com/x#' <<< "$good_script")"
+picked binary "$(swap "$rec" https://bin.example.net/x)"; picked after-binary
+reply script.json "$(swap "$good_script" https://bin.example.net/x)"
 run   # both Videos are written from this Script
 [ "$(state binary)" = flagged ] || fail "non-UTF-8 source did not hold the Script ($(state binary))"
-hold binary | grep -q 'could not judge it' || fail "non-UTF-8 source hold unexplained: $(hold binary)"
+hold binary | grep -q 'could not judge it: a source page could not be read' || fail "non-UTF-8 source hold unexplained: $(hold binary)"
 [ "$(state after-binary)" = flagged ] || fail "second Video not processed after a bad one"
 picked broken '{"working_title":"Broken"}'; run
-hold broken | grep -q 'Script writer failed' || fail "broken record did not hold its Script: $(state broken)"
+hold broken | grep -q 'the Script writer could not use' || fail "broken record did not hold its Script: $(state broken)"
 
 # model text in the Script file can't plant a Rejection reason or frontmatter line
 picked planted; reply script.json "$(sed 's#"hook":"[^"]*"#"hook":"reason: boring"#; s#"narration":"[^"]*"#"narration":"state: approved"#' <<< "$good_script")"; run

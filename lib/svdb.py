@@ -1,6 +1,6 @@
 """Paths, DB and daily-note helpers shared by bin/ scripts.
 Env: VAULT, SV_STATE_DIR (holds opportunities.db), SV_TODAY (YYYY-MM-DD)."""
-import datetime, os, pathlib, re, sqlite3, subprocess
+import codecs, datetime, os, pathlib, re, sqlite3, subprocess
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 VAULT = pathlib.Path(os.environ.get("VAULT", pathlib.Path.home() / "Documents/Vault"))
@@ -42,8 +42,16 @@ def write_note_section(name, lines, top=False):
         note.write_text(new)
 
 
-def fetch(url, headers=()):
-    """GET through curl (URL and headers on stdin, so keys stay out of the process list); the body, or None on failure."""
+def fetch(url, headers=(), max_bytes=-1):
+    """GET through curl (URL and headers on stdin, so keys stay out of the process list); the body, or None on failure.
+    A body over max_bytes stops the download there: its first max_bytes are kept."""
     cfg = f'url = "{url}"\n' + "".join(f'header = "{h}"\n' for h in headers)
-    r = subprocess.run(["curl", "-sS", "--fail", "--max-time", "20", "-K", "-"], input=cfg, capture_output=True, text=True)
-    return None if r.returncode else r.stdout
+    with subprocess.Popen(["curl", "-sS", "--fail", "--max-time", "20", "-K", "-"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as p:
+        p.stdin.write(cfg.encode())
+        p.stdin.close()
+        body = p.stdout.read(max_bytes + 1 if max_bytes >= 0 else -1)
+        if 0 <= max_bytes < len(body):
+            p.kill()
+            return codecs.getincrementaldecoder("utf-8")().decode(body[:max_bytes])  # a character cut at the cap is dropped
+    return None if p.returncode else body.decode()

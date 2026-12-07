@@ -4,7 +4,8 @@
 1. A file outside the folder the DB last put it in was moved by the Founder: a move to approved/ or
    rejected/ (optional `reason:` line) from a state waiting on the Founder is applied; any other move
    opens an Attention item and the file stays where it is.
-   A Script held by bin/scripts.py (flagged, with a hold) keeps its Attention item open.
+   A Script Held by bin/scripts.py (flagged, with a hold) keeps its Attention item open until the Founder moves it:
+   to rejected/ rejects it, to approved/ sends it back to the Script writer (state approved, hold cleared).
 2. Every other file is moved to the folder its state maps to, and its frontmatter `state`,
    `rejection_reason` and `updated` are rewritten from the DB.
 3. The `## Attention` section at the top of the daily note lists open problems and items waiting on the Founder.
@@ -77,12 +78,16 @@ def reconcile_item(db, slug, paths, new):
     if folder != home:  # moved by the Founder
         if row["state"] in APPROVE and folder == "approved":
             db.execute("UPDATE videos SET state = ?, updated_at = datetime('now') WHERE slug = ?", (APPROVE[row["state"]], slug))
-        elif row["state"] in APPROVE and folder == "rejected":
+        elif row["state"] == "flagged" and folder == "approved":  # a Held Script sent back to the Script writer
+            db.execute("UPDATE videos SET state = 'approved', updated_at = datetime('now') WHERE slug = ?", (slug,))
+            db.execute("UPDATE scripts SET hold = NULL, updated_at = datetime('now') WHERE slug = ?", (slug,))
+        elif (row["state"] in APPROVE or row["state"] == "flagged") and folder == "rejected":
             db.execute("UPDATE videos SET state = 'rejected', rejection_reason = ?, updated_at = datetime('now') WHERE slug = ?",
                        (rejection_reason(path.read_text()), slug))
         else:
             rewrite_frontmatter(path, row)  # hand edits are overwritten even while the move is refused
-            return attention(db, slug, f"moved to {folder}/ while {row['state']}; only a pick, Gate 1 or Gate 2 can be approved or rejected. Move it back to {home}/", new)
+            state = "Held" if row["state"] == "flagged" else row["state"]
+            return attention(db, slug, f"moved to {folder}/ while {state}; only a pick, Gate 1, Gate 2 or a Held Script can be approved or rejected. Move it back to {home}/", new)
         row = db.execute("SELECT * FROM videos WHERE slug = ?", (slug,)).fetchone()
     rewrite_frontmatter(path, row)
     target = QUEUE / folder_for(row["state"]) / path.name
@@ -118,7 +123,8 @@ def main():
         except Exception as e:  # one bad file must not abort the run after earlier files moved
             db.execute("ROLLBACK TO item")
             db.execute("RELEASE item")
-            msg = f"could not reconcile ({type(e).__name__}); left where it is"
+            print(f"reconcile: {slug}: {e!r}", file=sys.stderr)
+            msg = "could not reconcile this file; left where it is"
             attention(db, slug, msg, new)
         if msg:
             open_now.add((slug, msg))

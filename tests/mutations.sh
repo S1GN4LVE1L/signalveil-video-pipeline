@@ -145,19 +145,18 @@ m $SC 'errs = schema_errors(SCRIPT_SCHEMA, s)' 'errs = []' $ST "Script schema"
 m $SC 'if c["claim"] > len(rec["claims"])]' 'if False]' $ST "Claim outside the Opportunity"
 m $SC 'if c["source_url"] not in rec["source_urls"]]' 'if False]' $ST "source outside the Opportunity"
 m $SC 'c["text"] = rec["claims"][c["claim"] - 1]["text"]' 'c["text"] = "x"' $ST "Claim words from the Opportunity"
-m $SC 'fetch(url) if re.fullmatch(' 'fetch(url) if True or re.fullmatch(' $ST "http(s) sources only"
 m $SC '        if body is None:' '        if False:' $ST "unfetchable source holds"
 m $SC '.strip()[:SOURCE_CHARS]' '.strip()' $ST "source text capped"
 m $SC '"(?is)<(script|style)' '"(?is)<(nomatch)' $ST "page scripts stripped"
-m $SC 'errs = schema_errors(VERDICT_SCHEMA, v)' 'errs = []' $ST "judge schema"
+m $SC 'errs = schema_errors(VERDICT_SCHEMA, reply)' 'errs = []' $ST "judge schema"
 m $SC 'if sorted(x["claim"] for x in v) != list(range(1, len(claims) + 1)):' 'if False:' $ST "one verdict per Claim"
 m $SC 'if x["verdict"] != "not_found" and not quote:' 'if False:' $ST "quote required"
 m $SC 'elif quote and quote not in sources[' 'elif False and quote not in sources[' $ST "quote is in its source"
-m $SC 'for x in v if x["verdict"] != "supported"]' 'for x in v if False]' $ST "unsupported Claims hold"
+m $SC 'for x in v["claims"] if x["verdict"] != "supported"]' 'for x in v["claims"] if False]' $ST "unsupported Claims hold"
 m $SC 'ask("judge", text' 'ask("enrich", text' $ST "judge is tool-less"
 m $SC 'ask("script", text' 'ask("enrich", text' $ST "writer is tool-less"
-m $SC '            verdicts, hold = judge(json.loads(row["script"]))
-        except Exception' '            verdicts, hold = judge(json.loads(row["script"]))
+m $SC '            verdicts, hold = judge(json.loads(row["script"]), json.loads(row["record"]))
+        except Exception' '            verdicts, hold = judge(json.loads(row["script"]), json.loads(row["record"]))
         except ZeroDivisionError' $ST "a bad Video holds, the run goes on"
 m $SC '            s, hold = write(row)
         except Exception' '            s, hold = write(row)
@@ -167,4 +166,29 @@ m $SC '"> " + clean(s["narration"])' 'clean(s["narration"])' $ST "narration can'
 m $SC '("flagged" if hold else "judged", row["slug"])' '("judged", row["slug"])' $ST "a hold is flagged"
 m $R 'return attention(db, slug, held["hold"], new) if held' 'return None if held' $ST "held Script stays in Attention"
 
+# --- #6 review: retries, races, URL form, byte cap, way out of Held, narration, rule checks, file location
+m $SC '            if r.returncode:' '            if False:' $ST "a failed claude call is unusable"
+m $SC "WHERE slug = ? AND state = 'approved'\"" "WHERE slug = ?\"" $ST "writer keeps a Founder move made during its call"
+m $SC "WHERE slug = ? AND state = 'scripted'\"" "WHERE slug = ?\"" $ST "judge keeps a Founder move made during its call"
+m $SC '("flagged" if hold else "scripted", row["slug"])' '("scripted", row["slug"])' $ST "a writer hold is flagged"
+m $SC 'if not re.fullmatch(r"https://[^\s\"\\<>]+", url):' 'if not re.fullmatch(r"https?://\S+", url):' $ST "source URL can't break curl's config line"
+m $SC 'if not re.fullmatch(r"https://[^\s\"\\<>]+", url):' 'if not re.fullmatch(r"https?://[^\s\"\\<>]+", url):' $ST "https sources only"
+m $SC 'fetch(url, max_bytes=SOURCE_BYTES)' 'fetch(url)' $ST "source download byte-capped"
+m $L 'return codecs.getincrementaldecoder("utf-8")().decode(body[:max_bytes])' 'return body[:max_bytes].decode()' $ST "character cut at the cap dropped"
+m $SC 'if n not in {c["claim"] for c in s["claims"]}]' 'if False]' $ST "writer cites every Claim"
+m $SC 'if norm(u) not in spoken]' 'if False]' $ST "unbacked statements are verbatim"
+m $SC "held += [f'not backed by a Claim" "held += [] and [f'not backed by a Claim" $ST "unbacked narration holds"
+m $SC "data({'hook': s['hook'], 'narration': s['narration']})" '""' $ST "judge sees the narration"
+m schemas/verdicts.schema.json '"required":["claims","unbacked"]' '"required":["claims"]' $ST "judge must answer for the narration"
+m $SC '    if hold := rules(s, rec):' '    if hold := None:' $ST "rule checks before any fetch"
+m $SC 'if len({domain(u) for u in urls}) < 2:' 'if False:' $ST "fewer than 2 source domains holds"
+m $SC 'if rec["is_release_claim"] and not' 'if False and not' $ST "release without primary source holds"
+m $SC 'if rec["is_release_claim"] and not' 'if True and not' $ST "primary source needed only for a release"
+m $SC 'QUEUE / (row["folder"] or folder_for(row["state"]))' 'QUEUE / folder_for(row["state"])' $ST "Script file in the DB's folder"
+m $SC 'QUEUE / (row["folder"] or folder_for(row["state"]))' 'QUEUE / (row["folder"] or "approved")' $ST "no folder yet: where its state belongs"
+m $SC '    rewrite_frontmatter(path, row)' '    pass' $ST "Script file frontmatter from the DB"
+m $R 'elif row["state"] == "flagged" and folder == "approved":' 'elif False:' $ST "Held Script sent back to the writer"
+m $R 'db.execute("UPDATE scripts SET hold = NULL' 'None and db.execute("UPDATE scripts SET hold = NULL' $ST "sent-back Script's hold cleared"
+m $R '(row["state"] in APPROVE or row["state"] == "flagged") and folder == "rejected"' 'row["state"] in APPROVE and folder == "rejected"' $ST "Held Script rejected"
+m $R 'state = "Held" if row["state"] == "flagged" else row["state"]' 'state = row["state"]' $ST "refused move says Held"
 exit $bad

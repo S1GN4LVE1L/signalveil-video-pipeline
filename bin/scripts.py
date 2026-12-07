@@ -4,10 +4,13 @@
 1. write: each `approved` Video gets a Script from the tool-less `bin/sv-claude script` pass, whose only input is its
    Opportunity's validated record. The reply must match schemas/script.schema.json, cite only the record's Claims (by number)
    and source URLs; it is retried once. Then the Video is `scripted`.
-2. judge: plain code fetches only the URLs the Script cites (http(s), text capped), and the tool-less `bin/sv-claude judge`
-   pass gives one verdict per Claim with a quote from its source (schemas/verdicts.schema.json; the quote must be in that
-   source). An unusable reply is retried once. All supported: `judged`, waiting at Gate 1. Anything else, an unusable reply
-   or an unfetchable source: `flagged`, with why in scripts.hold, which reconcile shows in Attention.
+   The writer must cite every Claim of the Opportunity.
+2. judge: plain rule checks first (cited sources are https links on at least 2 independent domains; a release Opportunity
+   cites a primary source), then plain code fetches only the URLs the Script cites (byte-capped download, text capped), and
+   the tool-less `bin/sv-claude judge` pass gives one verdict per Claim with a quote from its source, and lists any statement
+   of the hook or narration that no Claim backs (schemas/verdicts.schema.json; quotes and statements must be found verbatim).
+   An unusable reply is retried once. All supported, nothing unbacked: `judged`, waiting at Gate 1. Anything else: `flagged`
+   (Held, GLOSSARY), with why in scripts.hold, which reconcile shows in Attention.
 The Script file is rewritten in place; reconcile moves it (ADR 0002). Env: see lib/svdb.py.
 """
 import html, json, pathlib, re, subprocess, sys
@@ -16,12 +19,14 @@ sys.dont_write_bytecode = True  # importing bin/opportunities.py must leave no _
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from svdb import QUEUE, REPO, connect, fetch
-from opportunities import check_keywords, clean, schema_errors
+from opportunities import PRIMARY_HOSTS, check_keywords, clean, domain, schema_errors
+from reconcile import folder_for, rewrite_frontmatter
 
 SCRIPT_SCHEMA = json.loads((REPO / "schemas/script.schema.json").read_text())
 VERDICT_SCHEMA = json.loads((REPO / "schemas/verdicts.schema.json").read_text())
 SOURCE_CHARS = 6000  # per source page, after stripping HTML
-# shortcut: the whole page is downloaded (svdb.fetch: 20 s timeout) before the cut; add a byte cap if huge pages show up
+SOURCE_BYTES = 1_000_000  # the download stops here
+HELD = "Script Held before Gate 1: "
 
 
 def log(msg):
@@ -61,6 +66,7 @@ def script_errors(s, rec):
         return errs
     errs += [f"Claim {c['claim']} is not one of the Opportunity's" for c in s["claims"] if c["claim"] > len(rec["claims"])]
     errs += [f"source {c['source_url']} is not one of the Opportunity's" for c in s["claims"] if c["source_url"] not in rec["source_urls"]]
+    errs += [f"Claim {n} is not cited" for n in range(1, len(rec["claims"]) + 1) if n not in {c["claim"] for c in s["claims"]}]
     return errs
 
 
@@ -72,7 +78,7 @@ def write(row):
             f"<opportunity>\n{data(numbered)}\n</opportunity>\n")
     s = ask("script", text, lambda s: script_errors(s, rec))
     if s is None:
-        return None, "Script held at Gate 1: Script writer reply unusable after one retry"
+        return None, HELD + "Script writer reply unusable after one retry"
     for c in s["claims"]:
         c["text"] = rec["claims"][c["claim"] - 1]["text"]  # the Opportunity's words, never the writer's
     return s, None
@@ -84,14 +90,20 @@ def page_text(body):
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]*>", " ", body))).strip()[:SOURCE_CHARS]
 
 
-def verdict_errors(v, claims, sources):
-    errs = schema_errors(VERDICT_SCHEMA, v)
+def norm(text):
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def verdict_errors(reply, claims, sources, spoken):
+    errs = schema_errors(VERDICT_SCHEMA, reply)
     if errs:
         return errs
+    v = reply["claims"]
     if sorted(x["claim"] for x in v) != list(range(1, len(claims) + 1)):
         return ["not exactly one verdict per Claim"]
+    errs += [f"unbacked statement not in the hook or narration: {u[:80]}" for u in reply["unbacked"] if norm(u) not in spoken]
     for x in v:
-        quote = re.sub(r"\s+", " ", x["quote"]).strip()
+        quote = norm(x["quote"])
         if x["verdict"] != "not_found" and not quote:
             errs.append(f"Claim {x['claim']}: no quote")
         elif quote and quote not in sources[claims[x["claim"] - 1]["source_url"]]:
@@ -99,33 +111,52 @@ def verdict_errors(v, claims, sources):
     return errs
 
 
-def judge(s):
-    """(verdicts, hold): hold is None only when every Claim is supported."""
+def rules(s, rec):
+    """Gate 1 rule checks in plain code, before any fetch: why the Script is Held, or None."""
+    urls = list(dict.fromkeys(c["source_url"] for c in s["claims"]))
+    for url in urls:
+        if not re.fullmatch(r"https://[^\s\"\\<>]+", url):  # quoted into curl's -K config
+            return f"{HELD}source {clean(url)[:200]} is not a plain https link"
+    if len({domain(u) for u in urls}) < 2:
+        return HELD + "its sources are on fewer than 2 independent domains"
+    # primary source: a cited URL on PRIMARY_HOSTS (code or paper hosts), as in the Opportunity score's proof term
+    if rec["is_release_claim"] and not {domain(u) for u in urls} & set(PRIMARY_HOSTS):
+        return f"{HELD}a release with no primary source cited ({', '.join(PRIMARY_HOSTS)})"
+    return None
+
+
+def judge(s, rec):
+    """(verdicts, hold): hold is None only when the rules pass, every Claim is supported and nothing spoken is unbacked."""
+    if hold := rules(s, rec):
+        return None, hold
     sources = {}
     for url in dict.fromkeys(c["source_url"] for c in s["claims"]):
-        body = fetch(url) if re.fullmatch(r"https?://[^\s\"\\<>]+", url) else None  # quoted into curl's -K config
+        body = fetch(url, max_bytes=SOURCE_BYTES)
         if body is None:
-            return None, f"Script held at Gate 1: could not fetch {url}"
+            return None, f"{HELD}could not fetch {url}"
         sources[url] = page_text(body)
     claims = [{"claim": i, "text": c["text"], "source_url": c["source_url"]} for i, c in enumerate(s["claims"], 1)]
+    spoken = norm(s["hook"]) + " " + norm(s["narration"])
     text = (f"{(REPO / 'prompts/judge.md').read_text()}\nSchema:\n{json.dumps(VERDICT_SCHEMA)}\n"
+            f"<narration>\n{data({'hook': s['hook'], 'narration': s['narration']})}\n</narration>\n"
             f"<claims>\n{data(claims)}\n</claims>\n<sources>\n{data([{'url': u, 'text': t} for u, t in sources.items()])}\n</sources>\n")
-    v = ask("judge", text, lambda v: verdict_errors(v, claims, sources))
+    v = ask("judge", text, lambda v: verdict_errors(v, claims, sources, spoken))
     if v is None:
-        return None, "Script held at Gate 1: judge reply unusable after one retry"
-    v.sort(key=lambda x: x["claim"])
+        return None, HELD + "judge reply unusable after one retry"
+    v["claims"].sort(key=lambda x: x["claim"])
     words = {"contradicted": "contradicted by its source", "unsupported": "unsupported by its source", "not_found": "not found in its source"}
     held = [f"Claim {x['claim']} {words[x['verdict']]}" + (f': "{clean(x['quote'])[:200]}"' if x["quote"].strip() else "")
-            for x in v if x["verdict"] != "supported"]
-    return v, ("Script held at Gate 1: " + "; ".join(held)) if held else None
+            for x in v["claims"] if x["verdict"] != "supported"]
+    held += [f'not backed by a Claim: "{clean(u)[:200]}"' for u in v["unbacked"]]
+    return v, (HELD + "; ".join(held)) if held else None
 
 
 # --- the Script file (a view of the DB)
 def script_file(db, slug, title):
-    row = db.execute("SELECT v.state, v.opp_id, s.* FROM videos v JOIN scripts s USING (slug) WHERE slug = ?", (slug,)).fetchone()
+    row = db.execute("SELECT v.*, s.script, s.verdicts, s.hold FROM videos v JOIN scripts s USING (slug) WHERE slug = ?", (slug,)).fetchone()
     s = json.loads(row["script"] or "null")
-    verdicts = {x["claim"]: x for x in json.loads(row["verdicts"] or "[]")}
-    lines = ["---", f"title: {json.dumps(clean(title))}", f"opp_id: {row['opp_id']}", f"state: {row['state']}", "---", f"# {clean(title)}", ""]
+    verdicts = {x["claim"]: x for x in json.loads(row["verdicts"] or '{"claims": []}')["claims"]}
+    lines = ["---", f"title: {json.dumps(clean(title))}", f"opp_id: {row['opp_id']}", "---", f"# {clean(title)}", ""]
     if row["hold"]:
         lines += [clean(row["hold"]), ""]
     if s:
@@ -136,12 +167,14 @@ def script_file(db, slug, title):
             judged = f" {x['verdict'].replace('_', ' ')}" + (f': "{clean(x['quote'])}"' if x["quote"].strip() else "") if x else ""
             lines.append(f"{i}. {clean(c['text'])} (source: {c['source_url']}){judged}")
         lines.append("")
-    if not row["hold"]:
+    if row["hold"]:
+        lines += ["Move this file to rejected/ to reject it (add a one-word `reason:` line if you like), or to approved/ to send it back to the Script writer.", ""]
+    else:
         lines += ["Move this file to approved/ to pass Gate 1, or to rejected/ to reject it (add a one-word `reason:` line if you like).", ""]
-    found = sorted(QUEUE.glob(f"*/{slug}.md"))
-    path = found[0] if found else QUEUE / "approved" / f"{slug}.md"
+    path = QUEUE / (row["folder"] or folder_for(row["state"])) / f"{slug}.md"  # reconcile's view of where it is
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines))
+    rewrite_frontmatter(path, row)
 
 
 def main():
@@ -153,7 +186,8 @@ def main():
         try:
             s, hold = write(row)
         except Exception as e:  # one bad Video must not stop the others, nor be retried forever
-            s, hold = None, f"Script held at Gate 1: Script writer failed ({type(e).__name__})"
+            log(f"{row['slug']}: writer failed: {e!r}")
+            s, hold = None, HELD + "the Script writer could not use this Opportunity's record"
         db.execute("INSERT OR REPLACE INTO scripts (slug, script, hold) VALUES (?, ?, ?)", (row["slug"], s and json.dumps(s), hold))
         db.execute("UPDATE videos SET state = ?, updated_at = datetime('now') WHERE slug = ? AND state = 'approved'",
                    ("flagged" if hold else "scripted", row["slug"]))
@@ -161,9 +195,10 @@ def main():
     for row in db.execute("""SELECT v.slug, o.record, s.script FROM videos v JOIN opportunities o USING (opp_id) JOIN scripts s USING (slug)
                              WHERE v.state = 'scripted'""").fetchall():
         try:
-            verdicts, hold = judge(json.loads(row["script"]))
+            verdicts, hold = judge(json.loads(row["script"]), json.loads(row["record"]))
         except Exception as e:  # e.g. a source page that isn't UTF-8
-            verdicts, hold = None, f"Script held at Gate 1: could not judge it ({type(e).__name__})"
+            log(f"{row['slug']}: judge failed: {e!r}")
+            verdicts, hold = None, HELD + "could not judge it: a source page could not be read"
         db.execute("UPDATE scripts SET verdicts = ?, hold = ?, updated_at = datetime('now') WHERE slug = ?",
                    (verdicts and json.dumps(verdicts), hold, row["slug"]))
         db.execute("UPDATE videos SET state = ?, updated_at = datetime('now') WHERE slug = ? AND state = 'scripted'",
