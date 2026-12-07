@@ -4,6 +4,7 @@
 1. A file outside the folder the DB last put it in was moved by the Founder: a move to approved/ or
    rejected/ (optional `reason:` line) from a state waiting on the Founder is applied; any other move
    opens an Attention item and the file stays where it is.
+   A Script held by bin/scripts.py (flagged, with a hold) keeps its Attention item open.
 2. Every other file is moved to the folder its state maps to, and its frontmatter `state`,
    `rejection_reason` and `updated` are rewritten from the DB.
 3. The `## Attention` section at the top of the daily note lists open problems and items waiting on the Founder.
@@ -89,7 +90,9 @@ def reconcile_item(db, slug, paths, new):
     if target != path:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(path, target)
-    return None
+    # a Script held by scripts.py stays in Attention while flagged
+    held = db.execute("SELECT hold FROM scripts WHERE slug = ? AND hold IS NOT NULL", (slug,)).fetchone()
+    return attention(db, slug, held["hold"], new) if held and row["state"] == "flagged" else None
 
 
 def rejection_reason(text):

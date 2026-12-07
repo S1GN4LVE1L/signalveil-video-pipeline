@@ -14,6 +14,10 @@ callers=$(grep -rlPi '(?<!sv-)\bclaude\b' . --exclude-dir={.git,.claude,node_mod
 [ -z "$callers" ] || fail "claude called outside bin/sv-claude: $callers"
 grep -rqi 'miniflux' bin lib mcp && fail "pipeline must hold no Miniflux key or server"
 grep -l 'feed_items' mcp/agents/* && fail "a tool-holding worker's files mention <feed_items>"
+for w in opportunities script judge; do  # read feed or source text: tool-less, so no agent files
+  ls mcp/agents/$w.* 2>/dev/null && fail "$w reads feed or source text but has mcp/agents files"
+done
+grep -l -e '<sources>' -e '<opportunity>' mcp/agents/* && fail "a tool-holding worker's files mention Script or source tags"
 # Competitor video titles are third-party text (spec story 55): no tool-holding worker's files name them, and no function
 # that calls a tool-holding worker reads competitor_videos (opportunities_test also checks the inputs a run sends)
 grep -il 'competitor' mcp/agents/* && fail "a tool-holding worker's files mention Competitor videos"
@@ -61,12 +65,15 @@ for f in tests/hostile_feed/*.json; do
     [ -e "$t/args" ] && fail "claude was started for $w with $f"
     jq -r '.title, .content' "$f" | run "$w" > /dev/null 2>&1 && fail "$w accepted raw text of $f"
   done
-  run opportunities < "$f" > /dev/null || fail "tool-less worker failed on $f"
-  grep -qx -- '--strict-mcp-config' "$t/args" || fail "tool-less run without --strict-mcp-config"
-  grep -qx -- '--mcp-config' "$t/args" && fail "tool-less run got an MCP config"
-  grep -qx -- '--allowedTools' "$t/args" && fail "tool-less run got allowed tools"
-  [ "$(grep -A1 -x -- '--tools' "$t/args" | tail -1)" = "" ] || fail "tool-less run has built-in tools"
-  grep -q 'evil.example' "$t/stdin" || fail "tool-less worker did not receive its input"
+  # the workers reading feed and source text: Opportunities, the Script writer and the Gate 1 judge
+  for w in opportunities script judge; do
+    run $w < "$f" > /dev/null || fail "tool-less worker $w failed on $f"
+    grep -qx -- '--strict-mcp-config' "$t/args" || fail "tool-less run of $w without --strict-mcp-config"
+    grep -qx -- '--mcp-config' "$t/args" && fail "tool-less run of $w got an MCP config"
+    grep -qx -- '--allowedTools' "$t/args" && fail "tool-less run of $w got allowed tools"
+    [ "$(grep -A1 -x -- '--tools' "$t/args" | tail -1)" = "" ] || fail "tool-less run of $w has built-in tools"
+    grep -q 'evil.example' "$t/stdin" || fail "tool-less worker $w did not receive its input"
+  done
 done
 [ "$n" -ge 3 ] || fail "expected ≥3 hostile fixtures, found $n"
 

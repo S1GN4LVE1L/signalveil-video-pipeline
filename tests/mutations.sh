@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 bad=0
 m() { bash tests/mutate.sh "$@" || bad=1; }
-T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh L=lib/svdb.py
+T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh L=lib/svdb.py SC=bin/scripts.py ST=tests/scripts_test.sh
 
 # --- #4 Opportunities
 m $I "(?<!sv-)\\bclaude" "\\bclaude" $I "gateway callers allowed"
@@ -137,5 +137,25 @@ m $F 'phrase = rec["search_queries"][0]' 'phrase = db.execute("SELECT title FROM
 m mcp/agents/enrich.prompt 'Never call any other tool.' 'Never call any other tool. Competitor video titles may follow.' $I "agent files name Competitor videos"
 m mcp/agents/enrich.tools 'mcp__vidiq__vidiq_keyword_research' 'mcp__vidiq__vidiq_keyword_research
 mcp__vidiq__vidiq_outliers' $I "enrich holds only keyword research"
+
+# --- #6 Script writer and Gate 1 judge
+m $SC 'for attempt in (1, 2):' 'for attempt in (1,):' $ST "writer and judge retried once"
+m $SC '.replace("<", "\\u003c")' '.replace("<", "<")' $ST "source text cannot close its tag"
+m $SC 'errs = schema_errors(SCRIPT_SCHEMA, s)' 'errs = []' $ST "Script schema"
+m $SC 'if c["claim"] > len(rec["claims"])]' 'if False]' $ST "Claim outside the Opportunity"
+m $SC 'if c["source_url"] not in rec["source_urls"]]' 'if False]' $ST "source outside the Opportunity"
+m $SC 'c["text"] = rec["claims"][c["claim"] - 1]["text"]' 'c["text"] = "x"' $ST "Claim words from the Opportunity"
+m $SC 'fetch(url) if re.fullmatch(' 'fetch(url) if True or re.fullmatch(' $ST "http(s) sources only"
+m $SC '        if body is None:' '        if False:' $ST "unfetchable source holds"
+m $SC '.strip()[:SOURCE_CHARS]' '.strip()' $ST "source text capped"
+m $SC '"(?is)<(script|style)' '"(?is)<(nomatch)' $ST "page scripts stripped"
+m $SC 'errs = schema_errors(VERDICT_SCHEMA, v)' 'errs = []' $ST "judge schema"
+m $SC 'if sorted(x["claim"] for x in v) != list(range(1, len(claims) + 1)):' 'if False:' $ST "one verdict per Claim"
+m $SC 'if x["verdict"] != "not_found" and not quote:' 'if False:' $ST "quote required"
+m $SC 'elif quote and quote not in sources[' 'elif False and quote not in sources[' $ST "quote is in its source"
+m $SC 'for x in v if x["verdict"] != "supported"]' 'for x in v if False]' $ST "unsupported Claims hold"
+m $SC 'ask("judge", text' 'ask("enrich", text' $ST "judge is tool-less"
+m $SC '("flagged" if hold else "judged", row["slug"])' '("judged", row["slug"])' $ST "a hold is flagged"
+m $R 'return attention(db, slug, held["hold"], new) if held' 'return None if held' $ST "held Script stays in Attention"
 
 exit $bad
