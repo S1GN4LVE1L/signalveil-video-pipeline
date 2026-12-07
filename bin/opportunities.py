@@ -17,6 +17,7 @@ import datetime, hashlib, json, math, os, pathlib, re, subprocess, sys, urllib.p
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
 from svdb import QUEUE, REPO, STATE, TODAY, connect, fetch, write_note_section
+from competitors import SHORT
 
 CFG = json.loads(pathlib.Path(os.environ.get("SV_SCORING") or REPO / "config/scoring.json").read_text())
 SCHEMA = json.loads((REPO / "schemas/opportunity.schema.json").read_text())
@@ -182,9 +183,13 @@ def extract(db):
 
 
 # --- 2. cluster (and novelty)
-def shingles(rec):
-    words = re.findall(r"[a-z0-9]+", " ".join([rec["working_title"], *(c["text"] for c in rec["claims"])]).lower())
+def bigrams(text):
+    words = re.findall(r"[a-z0-9]+", text.lower())
     return set(zip(words, words[1:])) or set(words)
+
+
+def shingles(rec):
+    return bigrams(" ".join([rec["working_title"], *(c["text"] for c in rec["claims"])]))
 
 
 def jaccard(a, b):
@@ -312,34 +317,44 @@ def enrich(db):
         db.execute("UPDATE opportunities SET demand_signals = ?, updated_at = datetime('now') WHERE opp_id = ?", (json.dumps(signals), r["opp_id"]))
 
 
-STOPWORDS = {"the", "and", "for", "why", "how", "what", "with", "your", "you", "are", "this", "that", "from", "into", "new", "now"}
-
-
-def words(text):
-    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) >= 3} - STOPWORDS
-
-
 def competitor_coverage(db, rec):
-    """Competitor coverage: Competitor videos of the last coverage_days on the same story (share of the video title's
-    words found in the Opportunity's title and search phrases >= title_overlap). Null when no Competitor is watched."""
+    """Competitor coverage: Competitor videos of the last coverage_days on the same story, by the Cluster matcher's word-bigram
+    Jaccard of the video title against the Opportunity's working title, title to title, >= coverage_jaccard (titles are short).
+    Null when no Competitor is watched."""
     c = CFG["competitors"]
     if not db.execute("SELECT 1 FROM competitor_channels").fetchone():
-        return {"value": None, "source": "no competitor channels watched"}
-    mine = words(" ".join([rec["working_title"], *rec["search_queries"]]))
-    # shortcut: word overlap stands in for the Cluster backend; short titles rarely reach its bigram Jaccard. Tune on real data.
+        return {"value": None, "source": "no Competitor watched"}
+    mine = bigrams(rec["working_title"])
     hits = [r["video_id"] for r in db.execute("SELECT video_id, title FROM competitor_videos WHERE published_at >= ? ORDER BY published_at DESC",
                                               (day_offset(-c["coverage_days"]),))
-            if (t := words(r["title"] or "")) and len(t & mine) / len(t) >= c["title_overlap"]]
+            if jaccard(mine, bigrams(r["title"] or "")) >= c["coverage_jaccard"]]
     return {"value": hits, "source": f"Competitor videos of the last {c['coverage_days']} days"}
+
+
+def breakout(db, covered):
+    """Breakout of an Opportunity: the highest views / its Competitor's median views (competitors.py's baseline) among the
+    Shorts in its Competitor coverage, capped at breakout.cap. Unknown (null, with why) without coverage or a baseline above 0."""
+    cap = CFG["breakout"]["cap"]
+    if not covered:
+        return {"value": None, "source": "no Competitor coverage"}
+    best = max(((r["views"] / r["median_views"], r["video_id"]) for r in db.execute(
+        f"""SELECT v.video_id, v.views, c.median_views FROM competitor_videos v JOIN competitor_channels c USING (channel_id)
+        WHERE v.video_id IN ({",".join("?" * len(covered))}) AND v.views IS NOT NULL AND v.{SHORT} AND c.median_views > 0""", covered)), default=None)
+    if best is None:
+        return {"value": None, "source": "no Breakout baseline or Short with known views in its Competitor coverage"}
+    ratio, video_id = best
+    return {"value": round(min(ratio, cap), 2), "source": f"Breakout of Competitor video {video_id} (views / its Competitor's median), capped {cap}x"}
 
 
 def refresh_coverage(db):
     """Competitor coverage of every enriched Opportunity of the last coverage_days, recomputed each run so a Competitor
-    video published after an Opportunity was scored still marks it. Not part of the score."""
-    for r in db.execute("SELECT opp_id, record, demand_signals FROM opportunities WHERE demand_signals IS NOT NULL AND first_seen >= ?",
+    video published after an Opportunity was scored still marks it. Breakout, which the score uses, only until scored."""
+    for r in db.execute("SELECT opp_id, record, demand_signals, score FROM opportunities WHERE demand_signals IS NOT NULL AND first_seen >= ?",
                         (day_offset(-CFG["competitors"]["coverage_days"]),)).fetchall():
         signals = json.loads(r["demand_signals"])
         signals["competitor_coverage"] = competitor_coverage(db, json.loads(r["record"]))
+        if r["score"] is None:
+            signals["breakout"] = breakout(db, signals["competitor_coverage"]["value"])
         db.execute("UPDATE opportunities SET demand_signals = ? WHERE opp_id = ?", (json.dumps(signals), r["opp_id"]))
 
 
@@ -357,8 +372,17 @@ def worker(name, text):
     return r.stdout.strip()
 
 
+def vidiq_balance():
+    """vidIQ credits left, read by the balance worker; None when unreadable (callers fail closed)."""
+    reply = worker("balance", "balance\n")
+    if reply and re.fullmatch(r"[0-9]{1,9}", reply):
+        return int(reply)
+    log(f"vidIQ balance unreadable ({(reply or '')[:40]!r}); no more vidIQ calls this run")
+    return None
+
+
 def vidiq_measure(phrase):
-    """{volume, competition, top_breakout} for one phrase from the enrich worker; numbers only, anything else None.
+    """{volume, competition} for one phrase from the enrich worker; numbers only, anything else None.
     The worker read third-party video titles, so its reply is trusted for nothing but these numbers."""
     reply = worker("enrich", phrase + "\n")
     if reply and (m := re.fullmatch(r"```(?:json)?\n(.*)\n```", reply, re.S)):
@@ -368,17 +392,18 @@ def vidiq_measure(phrase):
     except ValueError:
         rows = []
     row = next((r for r in rows if isinstance(r, dict) and r.get("query") == phrase), {}) if isinstance(rows, list) else {}
-    return {k: number(row.get(k)) for k in ("volume", "competition", "top_breakout")}
+    return {k: number(row.get(k)) for k in ("volume", "competition")}
 
 
 def vidiq(db):
-    """vidIQ volume and Breakout for today's new Opportunities scoring min_score..max_score on free signals, best first;
-    each costs credits_per_phrase, reserved in api_calls (the vidIQ ledger) before the call. Stops at the daily cap, and
-    when the balance (read by the balance worker, fail closed) would fall below the floor."""
+    """vidIQ keyword volume for today's new Opportunities scoring min_score..max_score on free signals, best first.
+    credits_per_phrase is reserved in api_calls (the vidIQ ledger) before each call, then corrected to the balance actually
+    spent (read by the balance worker before and after, never below 0). Stops at the daily cap, when the balance would fall
+    below the floor, and for the rest of the run once the balance can't be read (the reservation then stands)."""
     v = CFG["vidiq"]
     rows = [r for r in db.execute("SELECT * FROM opportunities WHERE score IS NULL AND demand_signals IS NOT NULL").fetchall()
             if not off_beat(json.loads(r["record"])) and "vidiq_volume" not in json.loads(r["demand_signals"])]
-    balance, asked = None, False
+    balance, asked, est = None, False, v["credits_per_phrase"]  # est: largest charge seen this run, at least credits_per_phrase
     for provisional, row in sorted(((breakdown(db, r)[0], r) for r in rows), key=lambda x: -x[0]):
         rec, signals = json.loads(row["record"]), json.loads(row["demand_signals"])
         used = (db.execute("SELECT n FROM api_calls WHERE day = ? AND api = 'vidiq_credits'", (TODAY,)).fetchone() or {"n": 0})["n"]
@@ -389,30 +414,30 @@ def vidiq(db):
             reason = f"score {provisional} on free signals is already {v['max_score']} or more: no vidIQ call"
         elif not rec["search_queries"]:
             reason = "no search phrase"
-        elif used + v["credits_per_phrase"] > v["credits_per_day"]:
-            reason = f"vidIQ daily cap reached ({used} of {v['credits_per_day']} credits)"
+        elif used + est > v["credits_per_day"]:
+            reason = f"vidIQ daily cap reached ({used} of {v['credits_per_day']} credits, next call estimated at {est})"
         else:
             if not asked:
-                asked, reply = True, worker("balance", "balance\n")
-                balance = int(reply) if reply and re.fullmatch(r"[0-9]{1,9}", reply) else None
-                if balance is None:
-                    log(f"vidIQ balance unreadable ({(reply or '')[:40]!r}); no vidIQ calls today")
+                asked, balance = True, vidiq_balance()
             if balance is None:
                 reason = "vidIQ balance unknown: no call"
-            elif balance - v["credits_per_phrase"] < v["credit_floor"]:
-                reason = f"vidIQ balance {balance} would fall below the credit floor {v['credit_floor']}"
+            elif balance - est < v["credit_floor"]:
+                reason = f"vidIQ balance {balance} would fall below the credit floor {v['credit_floor']} (next call estimated at {est})"
         if reason:
-            signals["vidiq_volume"], signals["vidiq_breakout"] = ({"value": None, "source": reason} for _ in range(2))
+            signals["vidiq_volume"] = {"value": None, "source": reason}
         else:
             db.execute("INSERT INTO api_calls (day, api, n) VALUES (?, 'vidiq_credits', ?) ON CONFLICT DO UPDATE SET n = n + excluded.n",
                        (TODAY, v["credits_per_phrase"]))
-            balance -= v["credits_per_phrase"]
             phrase = rec["search_queries"][0]
             got = vidiq_measure(phrase)
+            after = vidiq_balance()  # the balance after this call is the next call's before
+            if after is not None:
+                spent = max(0, balance - after)
+                est = max(est, spent)
+                db.execute("UPDATE api_calls SET n = n + ? WHERE day = ? AND api = 'vidiq_credits'", (spent - v["credits_per_phrase"], TODAY))
+            balance = after
             src = f"vidIQ for {phrase!r}"
             signals["vidiq_volume"] = {"value": got["volume"], "source": f"{src}: keyword volume", "competition": got["competition"]}
-            breakout = None if got["top_breakout"] is None else min(got["top_breakout"], v["breakout_cap"])
-            signals["vidiq_breakout"] = {"value": breakout, "source": f"{src}: top Shorts Breakout, capped {v['breakout_cap']}x"}
         db.execute("UPDATE opportunities SET demand_signals = ?, updated_at = datetime('now') WHERE opp_id = ?", (json.dumps(signals), row["opp_id"]))
 
 

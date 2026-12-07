@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 bad=0
 m() { bash tests/mutate.sh "$@" || bad=1; }
-T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh
+T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh
 
 # --- #4 Opportunities
 m $I "(?<!sv-)\\bclaude" "\\bclaude" $I "gateway callers allowed"
@@ -50,19 +50,15 @@ m $F 'if o != row["opp_id"] and not (c == row["cluster_id"] and seen == TODAY)]'
 # --- #5 vidIQ demand and Competitor watch
 m $F 'if provisional < v["min_score"]:' 'if False:' $T "min score gate"
 m $F 'elif provisional >= v["max_score"]:' 'elif False:' $T "gate upper bound"
-m $F 'elif used + v["credits_per_phrase"] > v["credits_per_day"]:' 'elif False:' $T "daily cap"
-m $F 'elif balance - v["credits_per_phrase"] < v["credit_floor"]:' 'elif False:' $T "credit floor"
 m $F 'if balance is None:
                 reason' 'if False:
                 reason' $T "fail closed balance"
 m $F 'r.get("query") == phrase' 'True' $T "query match"
-m $F 'min(got["top_breakout"], v["breakout_cap"])' 'got["top_breakout"]' $T "breakout cap"
 m $F 'not isinstance(v, bool) and math' 'math' $T "number(): bool"
 m $F 'math.isfinite(v) and v' 'v' $T "number(): non-finite"
 m $F 'and v >= 0 else None' 'else None' $T "number(): negative"
 m $F 'if reply and (m := re.fullmatch' 'if False and (m := re.fullmatch' $T "fence stripping"
 m $F 'elif not rec["search_queries"]:' 'elif False:' $T "no search phrase"
-m $F 'return {"value": None, "source": "no competitor channels watched"}' 'pass' $T "coverage null when unwatched"
 m $F '    refresh_coverage(db)
 ' '' $T "coverage refresh"
 m $F 'if covered else ""' 'if False else ""' $T "coverage in note"
@@ -82,5 +78,57 @@ m $S 'sv_secrets_check
 ' '' $T "secrets check first"
 m $S ' || echo "feed-opportunities: competitor watch failed; scoring without it" >&2' '' $T "competitor watch non-fatal"
 m mcp/agents/balance.input-re '^balance$' '.*' $I "balance input regex"
+
+# --- #18 Breakout baseline, coverage, actual credits, cut-off history, titles
+m $C '    if token:  # pages left' '    if False:  # pages left' $T "truncated history raises Attention"
+m $C 'return incomplete(db, channel, "playlistItems.list did not answer")' 'return log("x")' $T "unanswered playlistItems raises Attention"
+m $C 'return incomplete(db, channel, "odd page token from playlistItems.list")' 'return log(f"{channel}: odd page token")' $T "odd page token raises Attention"
+m $C 'db.execute("UPDATE attention SET resolved_at' 'None and db.execute("UPDATE attention SET resolved_at' $T "complete backfill resolves Attention"
+m $C 'statistics.median(views) if views else None' 'max(views) if views else None' $T "baseline is the median"
+m $C 'for (channel,) in db.execute("SELECT channel_id FROM competitor_channels").fetchall():' 'for (channel,) in []:' $T "baseline stored each run"
+m $C 'if views else f"no Competitor Shorts with known views, {TODAY}"' 'if True else ""' $T "no-views baseline explained"
+m $C 'AND views IS NOT NULL AND {SHORT}' 'AND {SHORT}' $T "baseline: known views only"
+m $C 'SHORT = "duration_s BETWEEN 1 AND 60"' 'SHORT = "1"' $T "Breakout counts Shorts only"
+m $C '(((days * 24 + h) * 60 + m) * 60 + sec' '(((days * 24 + h) * 60 + m) + sec' $T "duration in seconds"
+m $C '        if key:  # new Competitor videos' '        if False:  # new Competitor videos' $T "daily duration for RSS videos"
+m $R "slug NOT GLOB 'competitor-UC*'" "slug NOT GLOB 'zzz*'" $RT "reconcile leaves Competitor Attention"
+m $R "slug NOT GLOB 'competitor-UC*'" "slug NOT LIKE 'competitor-%'" $RT "lookalike Video slug still resolved"
+m $F '>= c["coverage_jaccard"]]' '>= 0.3]' $T "coverage threshold"
+m $F '>= c["coverage_jaccard"]]' '>= 0.6]' $T "coverage threshold is 0.4, not the Cluster's"
+m $F 'mine = bigrams(rec["working_title"])' 'mine = shingles(rec)' $T "coverage title to title"
+m $F 'AND c.median_views > 0' 'AND 1' $T "zero baseline gives no Breakout"
+m $F 'AND v.views IS NOT NULL AND v.{SHORT}' 'AND v.{SHORT}' $T "Breakout: known views only"
+m $F 'AND v.views IS NOT NULL AND v.{SHORT}' 'AND v.views IS NOT NULL' $T "Breakout: covering Shorts only"
+m $F '    if best is None:
+        return' '    if False:
+        return' $T "no Breakout without a baseline"
+m $F 'round(min(ratio, cap), 2)' 'round(ratio, 2)' $T "Breakout cap"
+m $F 'if not covered:
+        return' 'if False:
+        return' $T "no coverage, no Breakout"
+m $F '        if r["score"] is None:
+            signals["breakout"]' '        if True:
+            signals["breakout"]' $T "Breakout frozen once scored"
+m $F 'if reply and re.fullmatch(r"[0-9]{1,9}", reply):' 'if reply and re.fullmatch(r"-?[0-9]{1,9}", reply):' $T "balance: digits only"
+m $F '(spent - v["credits_per_phrase"], TODAY))' '(0, TODAY))' $T "ledger corrected to actual charge"
+m $F 'spent = max(0, balance - after)' 'spent = balance - after' $T "actual charge never below 0"
+m $F '            balance = after
+' '            balance = None if after is None else balance - v["credits_per_phrase"]
+' $T "floor on actual balance"
+m $F '            balance = after
+' '            balance = balance if after is None else after
+' $T "no call after unreadable balance"
+m $F 'if after is not None:' 'if True:' $T "reservation kept when balance unreadable"
+m $F 'est = max(est, spent)' 'pass' $T "estimate = largest charge seen"
+m $F 'elif used + est > v["credits_per_day"]:' 'elif used + v["credits_per_phrase"] > v["credits_per_day"]:' $T "cap leaves room for a costly call"
+m $F 'elif balance - est < v["credit_floor"]:' 'elif balance - v["credits_per_phrase"] < v["credit_floor"]:' $T "floor leaves room for a costly call"
+m $F 'elif used + est > v["credits_per_day"]:' 'elif False:' $T "daily cap"
+m $F 'elif balance - est < v["credit_floor"]:' 'elif False:' $T "credit floor"
+m $F 'return {"value": None, "source": "no Competitor watched"}' 'pass' $T "coverage null when unwatched"
+m $F 'phrase = rec["search_queries"][0]' 'phrase = db.execute("SELECT title FROM competitor_videos WHERE video_id = '"'"'cmpOLD00002'"'"'").fetchone()[0]' $I "title into vidIQ (static)"
+m $F 'phrase = rec["search_queries"][0]' 'phrase = db.execute("SELECT title FROM competitor_videos WHERE video_id = '"'"'cmpOLD00002'"'"'").fetchone()[0]' $T "title into vidIQ (pipeline)"
+m mcp/agents/enrich.prompt 'Never call any other tool.' 'Never call any other tool. Competitor video titles may follow.' $I "agent files name Competitor videos"
+m mcp/agents/enrich.tools 'mcp__vidiq__vidiq_keyword_research' 'mcp__vidiq__vidiq_keyword_research
+mcp__vidiq__vidiq_outliers' $I "enrich holds only keyword research"
 
 exit $bad

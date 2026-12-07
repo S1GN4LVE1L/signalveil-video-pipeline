@@ -1,5 +1,5 @@
 {
-  "changed": "2026-12-06: #5 adds vidIQ volume and breakout (outlier baseline) demand signals near the threshold [E full marks]; earlier: Doc §B.8 weights as written; YouTube top views a fifth demand signal (spec story 6); all-unknown demand rescales the other terms to 100",
+  "changed": "2026-12-06: #18 Breakout from Competitor videos (views / that Competitor's median) replaces vidIQ's breakout score; #5 adds vidIQ volume near the threshold and Breakout [E full marks]; earlier: Doc §B.8 weights as written; YouTube top views a fifth demand signal (spec story 6); all-unknown demand rescales the other terms to 100",
   "threshold": 70,
   "show_top": 5,
   "weights": {
@@ -14,7 +14,7 @@
     "gh_stars_7d": 300,
     "yt_top_views": 1000000,
     "vidiq_volume": 100000,
-    "vidiq_breakout": 10
+    "breakout": 10
   },
   "same_cluster_jaccard": 0.6,
   "novelty_days": 30,
@@ -24,12 +24,14 @@
     "max_score": 80,
     "credits_per_day": 60,
     "credit_floor": 300,
-    "credits_per_phrase": 10,
-    "breakout_cap": 10
+    "credits_per_phrase": 10
+  },
+  "breakout": {
+    "cap": 10
   },
   "competitors": {
     "coverage_days": 14,
-    "title_overlap": 0.5,
+    "coverage_jaccard": 0.4,
     "backfill_days": 7,
     "max_pages": 20
   }

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Competitor watch (plan Phase 1 step 8): Competitor videos of the Competitors in $SV_CONFIG_DIR/competitors.txt into competitor_videos.
 Daily: each channel's free RSS feed (latest ~15 uploads, no quota). On first add and then weekly: the full upload history
-through the Data API (channels.list for the uploads playlist, cached; playlistItems.list pages; videos.list for views),
-1 unit per call, counted as youtube_units in api_calls. Titles are third-party text: stored for plain code and tool-less
-passes only. Run by bin/feed-opportunities.sh before bin/opportunities.py. Env: see lib/svdb.py; SV_CONFIG_DIR, SV_SCORING.
+through the Data API (channels.list for the uploads playlist, cached; playlistItems.list pages; videos.list for views and
+duration, also daily for Competitor videos without a duration), 1 unit per call, counted as youtube_units in api_calls.
+A history cut off (max_pages, odd page token, no answer) opens an Attention item for that Competitor (resolved by the next
+complete one). Each run then stores each Competitor's Breakout baseline (median views of its Shorts).
+Titles are third-party text: stored for plain code and tool-less passes only. Run by bin/feed-opportunities.sh before bin/opportunities.py. Env: see lib/svdb.py; SV_CONFIG_DIR, SV_SCORING.
 """
-import datetime, json, os, pathlib, re, sys, urllib.parse
+import datetime, json, os, pathlib, re, statistics, sys, urllib.parse
 import xml.etree.ElementTree as ET  # never fetches external entities; expat >= 2.4.1 bounds entity expansion
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
@@ -16,6 +18,7 @@ CONFIG_DIR = pathlib.Path(os.environ.get("SV_CONFIG_DIR") or pathlib.Path.home()
 API = "https://www.googleapis.com/youtube/v3"
 NS = {"a": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015", "media": "http://search.yahoo.com/mrss/"}
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+SHORT = "duration_s BETWEEN 1 AND 60"  # a Short, for Breakout (Founder decision 2026-12-06: <= 60 s)
 
 
 def log(msg):
@@ -63,10 +66,10 @@ def backfill(db, channel, playlist, key):
             return log(f"{channel}: no uploads playlist from channels.list")
         db.execute("UPDATE competitor_channels SET uploads_playlist = ? WHERE channel_id = ?", (playlist, channel))
     ids, token = [], ""
-    for _ in range(CFG["max_pages"]):  # shortcut: max_pages x 50 newest uploads; raise it for channels with more
+    for _ in range(CFG["max_pages"]):  # max_pages x 50 newest uploads; a longer history raises Attention below
         page = api(db, f"playlistItems?part=snippet&maxResults=50&playlistId={playlist}" + (f"&pageToken={token}" if token else ""), key)
         if not isinstance(page, dict):
-            return log(f"{channel}: playlistItems.list did not answer")
+            return incomplete(db, channel, "playlistItems.list did not answer")
         for item in page.get("items", []):
             s = item.get("snippet", {})
             vid = s.get("resourceId", {}).get("videoId")
@@ -76,14 +79,34 @@ def backfill(db, channel, playlist, key):
         if not token:
             break
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", token):
-            return log(f"{channel}: odd page token; history incomplete")
+            return incomplete(db, channel, "odd page token from playlistItems.list")
+    if token:  # pages left after max_pages: say so instead of truncating silently
+        incomplete(db, channel, f"stopped at {CFG['max_pages'] * 50} Competitor videos, competitors.max_pages")
+    else:
+        db.execute("UPDATE attention SET resolved_at = datetime('now') WHERE slug = ? AND resolved_at IS NULL", (f"competitor-{channel}",))
+    details(db, ids, key)
+    return True
+
+
+def incomplete(db, channel, why):
+    """Attention for a Competitor whose history was cut off (reconcile leaves competitor-UC… items alone)."""
+    log(f"{channel}: {why}; history incomplete")
+    db.execute("INSERT OR IGNORE INTO attention (slug, message) VALUES (?, ?)",
+               (f"competitor-{channel}", f"history incomplete ({why}); older Competitor videos are not counted"))
+
+
+def details(db, ids, key):
+    """Views and duration in seconds from videos.list, 50 IDs a call."""
     for i in range(0, len(ids), 50):
-        stats = api(db, f"videos?part=statistics&id={','.join(ids[i:i + 50])}", key)
-        for v in (stats or {}).get("items", []):
+        found = api(db, f"videos?part=contentDetails,statistics&id={','.join(ids[i:i + 50])}", key)
+        for v in (found or {}).get("items", []):
             views = str(v.get("statistics", {}).get("viewCount", ""))
             if views.isdigit():
                 db.execute("UPDATE competitor_videos SET views = ? WHERE video_id = ?", (int(views), v["id"]))
-    return True
+            d = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?", str(v.get("contentDetails", {}).get("duration", "")))
+            if d:
+                days, h, m, sec = (int(x or 0) for x in d.groups())
+                db.execute("UPDATE competitor_videos SET duration_s = ? WHERE video_id = ?", (((days * 24 + h) * 60 + m) * 60 + sec, v["id"]))
 
 
 def main():
@@ -110,6 +133,19 @@ def main():
             log(f"{channel}: no YouTube API key; upload history not fetched")
         elif backfill(db, channel, row["uploads_playlist"], key):
             db.execute("UPDATE competitor_channels SET backfilled_at = ? WHERE channel_id = ?", (TODAY, channel))
+        if key:  # new Competitor videos from RSS: their duration (Short or not)
+            details(db, [v for (v,) in db.execute("SELECT video_id FROM competitor_videos WHERE channel_id = ? AND duration_s IS NULL ORDER BY video_id",
+                                                  (channel,))], key)
+    for (channel,) in db.execute("SELECT channel_id FROM competitor_channels").fetchall():
+        baseline(db, channel)
+
+
+def baseline(db, channel):
+    """Breakout baseline: the median views of the Competitor's Shorts with known views; NULL (with why) when there are none."""
+    views = [v for (v,) in db.execute(f"SELECT views FROM competitor_videos WHERE channel_id = ? AND views IS NOT NULL AND {SHORT}", (channel,))]
+    source = f"median views of {len(views)} Competitor Shorts, {TODAY}" if views else f"no Competitor Shorts with known views, {TODAY}"
+    db.execute("UPDATE competitor_channels SET median_views = ?, median_source = ? WHERE channel_id = ?",
+               (statistics.median(views) if views else None, source, channel))
 
 
 if __name__ == "__main__":
