@@ -57,9 +57,9 @@ case "\$url" in
     echo '{"items":[{"snippet":{"title":"Old talk two","publishedAt":"2025-01-01T10:00:00Z","resourceId":{"videoId":"cmpOLD00002"}}},{"snippet":{"title":"Evil","resourceId":{"videoId":"../evil0000"}}}]}' ;;
   https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics\&id=cmpOLD00001,cmpOLD00002\&key=test-key)
     echo '{"items":[{"id":"cmpOLD00001","statistics":{"viewCount":"-5"},"contentDetails":{"duration":"PT45S"}},{"id":"cmpOLD00002","statistics":{"viewCount":"800"},"contentDetails":{"duration":"PT50S"}}]}' ;;
-  https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics\&id=cmpNEW00001,cmpNEW00002,cmpNEW00003,cmpNEW00004,cmpNEW00005\&key=test-key)
-    printf '{"items":[%s]}\n' '{"id":"cmpNEW00001","contentDetails":{"duration":"PT30S"}},{"id":"cmpNEW00002","contentDetails":{"duration":"PT40S"}},{"id":"cmpNEW00003","contentDetails":{"duration":"PT1M"}},{"id":"cmpNEW00004","contentDetails":{"duration":"PT50S"}},{"id":"cmpNEW00005","contentDetails":{"duration":"PT20M5S"}}' ;;
-  https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics\&id=cmpNEW00001,cmpNEW00002,cmpNEW00003,cmpNEW00004,cmpNEW00005,cmpOLD00001\&key=test-key)
+  https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics\&id=cmpNEW00001,cmpNEW00002,cmpNEW00003,cmpNEW00004,cmpNEW00005,cmpNEW00006\&key=test-key)
+    printf '{"items":[%s]}\n' '{"id":"cmpNEW00001","contentDetails":{"duration":"PT30S"}},{"id":"cmpNEW00002","contentDetails":{"duration":"PT40S"}},{"id":"cmpNEW00003","contentDetails":{"duration":"PT1M"}},{"id":"cmpNEW00004","contentDetails":{"duration":"PT50S"}},{"id":"cmpNEW00005","contentDetails":{"duration":"PT20M5S"}},{"id":"cmpNEW00006","contentDetails":{"duration":"PT0S"}}' ;;
+  https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics\&id=cmpNEW00001,cmpNEW00002,cmpNEW00003,cmpNEW00004,cmpNEW00005,cmpNEW00006,cmpOLD00001\&key=test-key)
     echo '{"items":[{"id":"cmpNEW00001","contentDetails":{"duration":"PT30S"}},{"id":"cmpNEW00003","contentDetails":{"duration":"PT1M"}},{"id":"cmpOLD00001","contentDetails":{"duration":"PT45S"}}]}' ;;
   https://www.googleapis.com/youtube/v3/videos?part=contentDetails,statistics\&id=cmpCCC00001\&key=test-key) echo '{"items":[]}' ;;
   https://www.youtube.com/feeds/videos.xml?channel_id=UCcompetitor0000000000dd) exit 22 ;;
@@ -234,7 +234,7 @@ opp 'Passkeys' "json_extract(score_breakdown, '$.demand.from')" | grep -q vidIQ 
 [ "$(sql "SELECT n FROM api_calls WHERE day = '2026-03-12' AND api = 'vidiq_credits'")" = 20 ] || fail "vidIQ credits not counted"
 # competitor watch: a new upload from the RSS feed is stored and marks the story it covers; the bad channel line is skipped
 [ "$(sql "SELECT title FROM competitor_videos WHERE video_id = 'cmpNEW00001'")" = 'Passkeys replace passwords in developer tools: what changes' ] || fail "new Competitor video not stored"
-[ "$(sql "SELECT group_concat(video_id) FROM (SELECT video_id FROM competitor_videos ORDER BY video_id)")" = cmpCCC00001,cmpNEW00001,cmpNEW00002,cmpNEW00003,cmpNEW00004,cmpNEW00005,cmpOLD00001,cmpOLD00002 ] \
+[ "$(sql "SELECT group_concat(video_id) FROM (SELECT video_id FROM competitor_videos ORDER BY video_id)")" = cmpCCC00001,cmpNEW00001,cmpNEW00002,cmpNEW00003,cmpNEW00004,cmpNEW00005,cmpNEW00006,cmpOLD00001,cmpOLD00002 ] \
   || fail "Competitor videos wrong (malformed IDs must be dropped): $(sql 'SELECT group_concat(video_id) FROM competitor_videos')"
 [ "$(sql "SELECT views FROM competitor_videos WHERE video_id = 'cmpOLD00002'")" = 800 ] || fail "backfill views not stored"
 [ "$(sql "SELECT views FROM competitor_videos WHERE video_id = 'cmpOLD00001'")" = 1300 ] || fail "a negative view count replaced the RSS views"
@@ -263,7 +263,7 @@ grep 'Prompt injection hijacks' "$VAULT/Feeds/2026-03-12.md" | grep -q 'Competit
 # ('MCP file servers ...' vs 'MCP servers leak files through prompts': 0.33)
 [ "$(opp 'MCP file servers' "json_extract(demand_signals, '$.competitor_coverage.value')")" = '[]' ] || fail "coverage matched below its threshold"
 # Breakout baseline: each Competitor's median views over its Shorts (<= 60 s) with known views (9230, 1300, 900, 800, 50000);
-# the 20-minute video (900000) and the Short without views are left out
+# the 20-minute video (900000), the live stream (0 s, 100000) and the Short without views are left out
 [ "$(sql "SELECT median_views || '|' || median_source FROM competitor_channels WHERE channel_id = 'UCcompetitor0000000000aa'")" = '1300.0|median views of 5 Competitor Shorts, 2026-03-12' ] \
   || fail "Breakout baseline not stored with its source: $(sql "SELECT median_views, median_source FROM competitor_channels")"
 [ "$(sql "SELECT duration_s FROM competitor_videos WHERE video_id = 'cmpNEW00005'")" = 1205 ] || fail "duration not stored in seconds"
@@ -292,6 +292,14 @@ day 4 2026-03-12
 grep -qE 'UCcompetitor0000000000aa&key|UUcompetitorUploads0001' "$t/http.log" && fail "upload history fetched again the same week"
 grep -q 'feeds/videos.xml' "$t/http.log" || fail "RSS not checked on the daily run"
 [ "$(cat "$t/vidiq-calls")" = 2 ] || fail "a rerun called vidIQ again"
+# a duration videos.list did not answer (cmpCCC00001) is asked again only after backfill_days, not on every run
+grep -q 'id=cmpCCC00001' "$t/http.log" && fail "an unanswered duration was asked again the same day"
+: > "$t/http.log"; SV_TODAY=2026-03-13 "$repo/bin/competitors.py" 2>/dev/null
+grep -q 'id=cmpCCC00001' "$t/http.log" && fail "an unanswered duration was asked again the next day"
+: > "$t/http.log"; SV_TODAY=2026-03-19 "$repo/bin/competitors.py" 2>/dev/null
+grep -q 'id=cmpCCC00001' "$t/http.log" || fail "an unanswered duration was not asked again after backfill_days"
+grep -q 'id=cmpNEW00001' "$t/http.log" && fail "a known duration was asked again"
+[ -s "$t/unlisted" ] && fail "unexpected HTTP requests: $(cat "$t/unlisted")"
 # the credit floor (300) stops calls on the balance actually left, estimating the next call at the largest charge seen:
 # 335 less a 20-credit call is 315, too little for another 20 (estimating 10 would allow it and overshoot to 295)
 (export SV_STATE_DIR=$t/state3 VAULT=$t/vault3 FAKE_BALANCE=335 FAKE_DRAIN=20 FAKE_VOLUME='"INF"' FAKE_COMPETITION=-3; mkdir -p "$SV_STATE_DIR/entries"; rm -f "$t/vidiq-calls"; day 4 2026-03-12)

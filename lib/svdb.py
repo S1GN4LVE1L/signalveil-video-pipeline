@@ -8,6 +8,7 @@ STATE = pathlib.Path(os.environ.get("SV_STATE_DIR") or pathlib.Path(os.environ.g
 DB = STATE / "opportunities.db"
 QUEUE = VAULT / "VideoQueue"
 TODAY = os.environ.get("SV_TODAY") or datetime.date.today().isoformat()
+SHORT = "duration_s BETWEEN 1 AND 60"  # a Competitor Short (GLOSSARY): one minute or shorter, live streams (0 s) excluded
 
 
 def connect():

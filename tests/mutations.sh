@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 bad=0
 m() { bash tests/mutate.sh "$@" || bad=1; }
-T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh
+T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh L=lib/svdb.py
 
 # --- #4 Opportunities
 m $I "(?<!sv-)\\bclaude" "\\bclaude" $I "gateway callers allowed"
@@ -88,7 +88,14 @@ m $C 'statistics.median(views) if views else None' 'max(views) if views else Non
 m $C 'for (channel,) in db.execute("SELECT channel_id FROM competitor_channels").fetchall():' 'for (channel,) in []:' $T "baseline stored each run"
 m $C 'if views else f"no Competitor Shorts with known views, {TODAY}"' 'if True else ""' $T "no-views baseline explained"
 m $C 'AND views IS NOT NULL AND {SHORT}' 'AND {SHORT}' $T "baseline: known views only"
-m $C 'SHORT = "duration_s BETWEEN 1 AND 60"' 'SHORT = "1"' $T "Breakout counts Shorts only"
+m $L 'SHORT = "duration_s BETWEEN 1 AND 60"' 'SHORT = "1"' $T "Breakout counts Competitor Shorts only"
+m $L 'SHORT = "duration_s BETWEEN 1 AND 60"' 'SHORT = "duration_s BETWEEN 0 AND 60"' $T "Competitor Short: live streams (0 s) excluded"
+m $L 'SHORT = "duration_s BETWEEN 1 AND 60"' 'SHORT = "duration_s BETWEEN 1 AND 59"' $T "Competitor Short: 60 s included"
+m $C 'WHERE channel_id = ? AND duration_s IS NULL' 'WHERE channel_id = ? AND 1' $T "daily details: only videos without a duration"
+m $C 'AND (duration_asked_at IS NULL OR duration_asked_at <= ?) ORDER BY video_id""", (channel, week_ago))' 'AND (duration_asked_at IS NULL OR 1 OR ? IS NULL) ORDER BY video_id""", (channel, week_ago))' $T "unanswered duration not re-asked daily"
+m $C 'OR duration_asked_at <= ?) ORDER' 'OR duration_asked_at < ?) ORDER' $T "unanswered duration re-asked after backfill_days"
+m $C 'AND (duration_asked_at IS NULL OR duration_asked_at' 'AND (0 OR duration_asked_at' $T "never-asked duration is asked"
+m $C '    db.executemany("UPDATE competitor_videos SET duration_asked_at' '    0 and db.executemany("UPDATE competitor_videos SET duration_asked_at' $T "every ID sent is stamped"
 m $C '(((days * 24 + h) * 60 + m) * 60 + sec' '(((days * 24 + h) * 60 + m) + sec' $T "duration in seconds"
 m $C '        if key:  # new Competitor videos' '        if False:  # new Competitor videos' $T "daily duration for RSS videos"
 m $R "slug NOT GLOB 'competitor-UC*'" "slug NOT GLOB 'zzz*'" $RT "reconcile leaves Competitor Attention"

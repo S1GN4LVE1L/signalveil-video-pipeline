@@ -32,6 +32,10 @@ _Avoid_: Rival, competitor channel, watched channel
 A video published on a Competitor's channel; never a Video, which is always the Channel's own.
 _Avoid_: Upload, competitor post
 
+**Competitor Short**:
+A Competitor video one minute or shorter (live streams excluded); the Breakout baseline counts only these.
+_Avoid_: Short (for a Competitor's video)
+
 **Competitor coverage**:
 The Competitor videos on the same story as an Opportunity, published in the recent past.
 _Avoid_: Covered-by-competitor, overlap

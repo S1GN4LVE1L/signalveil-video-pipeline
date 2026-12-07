@@ -44,4 +44,10 @@
   <published>2026-03-11T09:00:00+00:00</published>
   <media:group><media:community><media:statistics views="900000"/></media:community></media:group>
  </entry>
+ <entry>
+  <yt:videoId>cmpNEW00006</yt:videoId>
+  <title>Live: Friday stream</title>
+  <published>2025-05-01T18:00:00+00:00</published>
+  <media:group><media:community><media:statistics views="100000"/></media:community></media:group>
+ </entry>
 </feed>
