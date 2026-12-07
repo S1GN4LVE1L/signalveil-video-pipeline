@@ -21,6 +21,7 @@ from opportunities import check_keywords, clean, schema_errors
 SCRIPT_SCHEMA = json.loads((REPO / "schemas/script.schema.json").read_text())
 VERDICT_SCHEMA = json.loads((REPO / "schemas/verdicts.schema.json").read_text())
 SOURCE_CHARS = 6000  # per source page, after stripping HTML
+# shortcut: the whole page is downloaded (svdb.fetch: 20 s timeout) before the cut; add a byte cap if huge pages show up
 
 
 def log(msg):
