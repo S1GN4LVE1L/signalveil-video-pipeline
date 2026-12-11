@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 bad=0
 m() { bash tests/mutate.sh "$@" || bad=1; }
-T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh L=lib/svdb.py
+T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh L=lib/svdb.py SC=bin/scripts.py ST=tests/scripts_test.sh
 
 # --- #4 Opportunities
 m $I "(?<!sv-)\\bclaude" "\\bclaude" $I "gateway callers allowed"
@@ -138,4 +138,62 @@ m mcp/agents/enrich.prompt 'Never call any other tool.' 'Never call any other to
 m mcp/agents/enrich.tools 'mcp__vidiq__vidiq_keyword_research' 'mcp__vidiq__vidiq_keyword_research
 mcp__vidiq__vidiq_outliers' $I "enrich holds only keyword research"
 
+# --- #6 Script writer and Gate 1 judge
+m $SC 'for attempt in (1, 2):' 'for attempt in (1,):' $ST "writer and judge retried once"
+m $SC '.replace("<", "\\u003c")' '.replace("<", "<")' $ST "source text cannot close its tag"
+m $SC 'errs = schema_errors(SCRIPT_SCHEMA, s)' 'errs = []' $ST "Script schema"
+m $SC 'if c["claim"] > len(rec["claims"])]' 'if False]' $ST "Claim outside the Opportunity"
+m $SC 'if c["source_url"] not in rec["source_urls"]]' 'if False]' $ST "source outside the Opportunity"
+m $SC 'c["text"] = rec["claims"][c["claim"] - 1]["text"]' 'c["text"] = "x"' $ST "Claim words from the Opportunity"
+m $SC '        if body is None:' '        if False:' $ST "unfetchable source holds"
+m $SC '.strip()[:SOURCE_CHARS]' '.strip()' $ST "source text capped"
+m $SC '"(?is)<(script|style)' '"(?is)<(nomatch)' $ST "page scripts stripped"
+m $SC 'errs = schema_errors(VERDICT_SCHEMA, reply)' 'errs = []' $ST "judge schema"
+m $SC 'if sorted(x["claim"] for x in v) != list(range(1, len(claims) + 1)):' 'if False:' $ST "one verdict per Claim"
+m $SC 'if x["verdict"] != "not_found" and not quote:' 'if False:' $ST "quote required"
+m $SC 'elif quote and quote not in sources[' 'elif False and quote not in sources[' $ST "quote is in its source"
+m $SC 'for x in v["claims"] if x["verdict"] != "supported"]' 'for x in v["claims"] if False]' $ST "unsupported Claims hold"
+m $SC 'ask("judge", text' 'ask("enrich", text' $ST "judge is tool-less"
+m $SC 'ask("script", text' 'ask("enrich", text' $ST "writer is tool-less"
+m $SC '            verdicts, hold = judge(json.loads(row["script"]), json.loads(row["record"]))
+        except Exception' '            verdicts, hold = judge(json.loads(row["script"]), json.loads(row["record"]))
+        except ZeroDivisionError' $ST "a bad Video holds, the run goes on"
+m $SC '            s, hold = write(row)
+        except Exception' '            s, hold = write(row)
+        except ZeroDivisionError' $ST "a broken record holds, the run goes on"
+m $SC '"> " + clean(s["hook"])' 'clean(s["hook"])' $ST "hook can't plant a reason line"
+m $SC '"> " + clean(s["narration"])' 'clean(s["narration"])' $ST "narration can't plant a state line"
+m $SC '("flagged" if hold else "judged", row["slug"])' '("judged", row["slug"])' $ST "a hold is flagged"
+m $R 'return attention(db, slug, held["hold"], new) if held' 'return None if held' $ST "held Script stays in Attention"
+
+# --- #6 review: retries, races, URL form, byte cap, way out of Held, narration, rule checks, file location
+m $SC '            if r.returncode:' '            if False:' $ST "a failed claude call is unusable"
+m $SC "WHERE slug = ? AND state = 'approved'\"" "WHERE slug = ?\"" $ST "writer keeps a Founder move made during its call"
+m $SC "WHERE slug = ? AND state = 'scripted'\"" "WHERE slug = ?\"" $ST "judge keeps a Founder move made during its call"
+m $SC '("flagged" if hold else "scripted", row["slug"])' '("scripted", row["slug"])' $ST "a writer hold is flagged"
+m $SC 'if not re.fullmatch(r"https://[^\s\"\\<>]+", url):' 'if not re.fullmatch(r"https?://\S+", url):' $ST "source URL can't break curl's config line"
+m $SC 'if not re.fullmatch(r"https://[^\s\"\\<>]+", url):' 'if not re.fullmatch(r"https?://[^\s\"\\<>]+", url):' $ST "https sources only"
+m $SC 'fetch(url, max_bytes=SOURCE_BYTES, pin=ip)' 'fetch(url, pin=ip)' $ST "source download byte-capped"
+m $L 'return str(ips[0]) if ips and all(ip.is_global for ip in ips) else None' 'return str(ips[0]) if ips else None' $ST "SSRF: public addresses only"
+m $L 'if not u.hostname or u.port not in (None, 443):' 'if not u.hostname:' $ST "SSRF: port 443 only"
+m $L '[u.hostname] if literal else ' '' $ST "SSRF: address literals skip DNS"
+m $L '    if pin:' '    if False:' $ST "SSRF: fetch pinned to the checked address"
+m $SC 'fetch(url, max_bytes=SOURCE_BYTES, pin=ip)' 'fetch(url, max_bytes=SOURCE_BYTES)' $ST "SSRF: source fetch passes its pin"
+m $L 'return codecs.getincrementaldecoder("utf-8")().decode(body[:max_bytes])' 'return body[:max_bytes].decode()' $ST "character cut at the cap dropped"
+m $SC 'if n not in {c["claim"] for c in s["claims"]}]' 'if False]' $ST "writer cites every Claim"
+m $SC 'if norm(u) not in spoken]' 'if False]' $ST "unbacked statements are verbatim"
+m $SC "held += [f'not backed by a Claim" "held += [] and [f'not backed by a Claim" $ST "unbacked narration holds"
+m $SC "data({'hook': s['hook'], 'narration': s['narration']})" '""' $ST "judge sees the narration"
+m schemas/verdicts.schema.json '"required":["claims","unbacked"]' '"required":["claims"]' $ST "judge must answer for the narration"
+m $SC '    if hold := rules(s, rec):' '    if hold := None:' $ST "rule checks before any fetch"
+m $SC 'if len({domain(u) for u in urls}) < 2:' 'if False:' $ST "fewer than 2 source domains holds"
+m $SC 'if rec["is_release_claim"] and not' 'if False and not' $ST "release without primary source holds"
+m $SC 'if rec["is_release_claim"] and not' 'if True and not' $ST "primary source needed only for a release"
+m $SC 'QUEUE / (row["folder"] or folder_for(row["state"]))' 'QUEUE / folder_for(row["state"])' $ST "Script file in the DB's folder"
+m $SC 'QUEUE / (row["folder"] or folder_for(row["state"]))' 'QUEUE / (row["folder"] or "approved")' $ST "no folder yet: where its state belongs"
+m $SC '    rewrite_frontmatter(path, row)' '    pass' $ST "Script file frontmatter from the DB"
+m $R 'elif row["state"] == "flagged" and folder == "approved":' 'elif False:' $ST "Held Script sent back to the writer"
+m $R 'db.execute("UPDATE scripts SET hold = NULL' 'None and db.execute("UPDATE scripts SET hold = NULL' $ST "sent-back Script's hold cleared"
+m $R '(row["state"] in APPROVE or row["state"] == "flagged") and folder == "rejected"' 'row["state"] in APPROVE and folder == "rejected"' $ST "Held Script rejected"
+m $R 'state = "Held" if row["state"] == "flagged" else row["state"]' 'state = row["state"]' $ST "refused move says Held"
 exit $bad

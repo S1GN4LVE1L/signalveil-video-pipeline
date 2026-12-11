@@ -92,6 +92,10 @@ _Avoid_: Selection, approval (reserved for the Gates)
 The founder's approval of a Script, after fact checks.
 _Avoid_: Script review
 
+**Held**:
+A Script the judge or a rule check stopped before Gate 1, waiting for the Founder to reject it or send it back to the writer.
+_Avoid_: Flagged, escalated (in Founder-facing text)
+
 **Gate 2**:
 The founder's approval of a finished Video and its Packaging before it is scheduled.
 _Avoid_: Final review, publish approval
