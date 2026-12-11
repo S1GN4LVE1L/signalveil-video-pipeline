@@ -76,7 +76,7 @@ flock "$SV_STATE_DIR/advance.lock" "$w/bin/advance.sh" 2> /dev/null || fail "ove
 
 # --- Nightly: a backup file appears nightly and only 14 are kept
 b=$SV_MEDIA_DIR/backups
-python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import svdb; svdb.connect()' "$repo/lib"
+python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import svdb; svdb.connect()' "$repo/lib"
 # #11's packaging table (sql/013_distribution.sql there); a no-op once that migration is on this branch
 sql "CREATE TABLE IF NOT EXISTS packaging (slug TEXT PRIMARY KEY REFERENCES videos(slug), title TEXT NOT NULL,
      thumbnail TEXT NOT NULL, publish_at TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')))"
