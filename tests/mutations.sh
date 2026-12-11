@@ -11,8 +11,8 @@ T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/
 m $I "(?<!sv-)\\bclaude" "\\bclaude" $I "gateway callers allowed"
 m $F 'for attempt in (1, 2):' 'for attempt in (1,):' $T retry
 m $F '.replace("<", "\\u003c")' '.replace("<", "<")' $T "feed_items escape"
-m $F 're.search(re.sub(r"(?<!\\)\$$", r"\\Z", s["pattern"]), v)' 're.search(s["pattern"], v)' $T "trailing newline"
-m $F 'if s.get("additionalProperties") is False:' 'if False:' $T additionalProperties
+m $L 're.search(re.sub(r"(?<!\\)\$$", r"\\Z", s["pattern"]), v)' 're.search(s["pattern"], v)' $T "trailing newline"
+m $L 'if s.get("additionalProperties") is False:' 'if False:' $T additionalProperties
 m $F 'if canonical(u) not in urls]' 'if False]' $T "url in entries"
 m $F 'sorted(ids - set(entries))' 'sorted(set())' $T "entry ids"
 m $F 'if c["entry_id"] not in ids]' 'if False]' $T "claim entry ids"
@@ -28,16 +28,16 @@ m $F 'joined = best[0] >= CFG["same_cluster_jaccard"]' 'joined = False' $T clust
 m $F ' or row["cluster_id"] in clusters' '' $T "one per cluster"
 m $F 'AND score >= ? AND NOT' 'AND score >= ? - 100 AND NOT' $T threshold
 m $F 'WHERE o2.cluster_id = o.cluster_id)' 'WHERE 0)' $T "no re-propose"
-m $F 're.sub(r"\s+", " ", str(text))' 'str(text)' $T "newline strip"
+m $L 're.sub(r"\s+", " ", str(text))' 'str(text)' $T "newline strip"
 m $F 're.sub(r"[^a-z0-9]+", "-", rec["working_title"].lower())' 'rec["working_title"].lower()' $T slug
 m $F 'if norm else None' 'if norm else 0.0' $T "unknown demand"
-m $F '    except ValueError:  # bad port' '    except ImportError:  # bad port' $T "malformed URL survives"
+m $L '    except ValueError:  # bad port' '    except ImportError:  # bad port' $T "malformed URL survives"
 m $F '(?:\.git)?(?:/|$)' '(?:\.git)?$' $T "github release URL"
 m $F 'if room <= 0 or' 'if False or' $T "show_top cap"
-m $F 'out += [f"{path} lacks {k}"' 'out += [] and [f"{path} lacks {k}"' $T required
-m $F 'if "enum" in s and (isinstance(v, bool) or v not in s["enum"]):' 'if False:' $T enum
-m $F 'if len(v) > s.get("maxLength", math.inf):' 'if False:' $T maxLength
-m $F 'ok = isinstance(v, int) and not isinstance(v, bool)' 'ok = isinstance(v, int)' $T "integer not bool"
+m $L 'out += [f"{path} lacks {k}"' 'out += [] and [f"{path} lacks {k}"' $T required
+m $L 'if "enum" in s and (isinstance(v, bool) or v not in s["enum"]):' 'if False:' $T enum
+m $L 'if len(v) > s.get("maxLength", math.inf):' 'if False:' $T maxLength
+m $L 'ok = isinstance(v, int) and not isinstance(v, bool)' 'ok = isinstance(v, int)' $T "integer not bool"
 m $F 'continue  # every URL already stored:' 'pass  # every URL already stored:' $T "all URLs stored -> no row"
 m $F '(opp_id, joined and (joined["cluster_id"] or seen[0]),' '(opp_id, None,' $T "URL join to Cluster"
 m $F '+ (" AND state = '"'"'Scored'"'"'" if scored_only else "")' '+ ""' $T "novelty Scored only"
@@ -144,33 +144,25 @@ m $SC '.replace("<", "\\u003c")' '.replace("<", "<")' $ST "source text cannot cl
 m $SC 'errs = schema_errors(SCRIPT_SCHEMA, s)' 'errs = []' $ST "Script schema"
 m $SC 'if c["claim"] > len(rec["claims"])]' 'if False]' $ST "Claim outside the Opportunity"
 m $SC 'if c["source_url"] not in rec["source_urls"]]' 'if False]' $ST "source outside the Opportunity"
-m $SC 'c["text"] = rec["claims"][c["claim"] - 1]["text"]' 'c["text"] = "x"' $ST "Claim words from the Opportunity"
+m $SC 'c["text"] = words[c["claim"] - 1]' 'c["text"] = "x"' $ST "Claim words from the Opportunity"
 m $SC '        if body is None:' '        if False:' $ST "unfetchable source holds"
 m $SC '.strip()[:SOURCE_CHARS]' '.strip()' $ST "source text capped"
 m $SC '"(?is)<(script|style)' '"(?is)<(nomatch)' $ST "page scripts stripped"
 m $SC 'errs = schema_errors(VERDICT_SCHEMA, reply)' 'errs = []' $ST "judge schema"
 m $SC 'if sorted(x["claim"] for x in v) != list(range(1, len(claims) + 1)):' 'if False:' $ST "one verdict per Claim"
 m $SC 'if x["verdict"] != "not_found" and not quote:' 'if False:' $ST "quote required"
-m $SC 'elif quote and quote not in sources[' 'elif False and quote not in sources[' $ST "quote is in its source"
+m $SC 'elif quote and quote not in source:' 'elif False:' $ST "quote is in its source"
 m $SC 'for x in v["claims"] if x["verdict"] != "supported"]' 'for x in v["claims"] if False]' $ST "unsupported Claims hold"
-m $SC 'ask("judge", text' 'ask("enrich", text' $ST "judge is tool-less"
-m $SC 'ask("script", text' 'ask("enrich", text' $ST "writer is tool-less"
-m $SC '            verdicts, hold = judge(json.loads(row["script"]), json.loads(row["record"]))
-        except Exception' '            verdicts, hold = judge(json.loads(row["script"]), json.loads(row["record"]))
-        except ZeroDivisionError' $ST "a bad Video holds, the run goes on"
-m $SC '            s, hold = write(row)
-        except Exception' '            s, hold = write(row)
-        except ZeroDivisionError' $ST "a broken record holds, the run goes on"
+m $SC '[str(REPO / "bin/sv-claude"), worker]' '[str(REPO / "bin/sv-claude"), "enrich"]' $ST "writer and judge are tool-less"
+m $SC '        except Exception as e:  # one bad Video' '        except ZeroDivisionError as e:  # one bad Video' $ST "a bad Video holds, the run goes on"
 m $SC '"> " + clean(s["hook"])' 'clean(s["hook"])' $ST "hook can't plant a reason line"
 m $SC '"> " + clean(s["narration"])' 'clean(s["narration"])' $ST "narration can't plant a state line"
-m $SC '("flagged" if hold else "judged", row["slug"])' '("judged", row["slug"])' $ST "a hold is flagged"
-m $R 'return attention(db, slug, held["hold"], new) if held' 'return None if held' $ST "held Script stays in Attention"
+m $SC '("flagged" if hold else done,' '(done,' $ST "a hold is flagged"
+m $R 'return attention(db, slug, row["hold"], new) if' 'return None if' $ST "held Script stays in Attention"
 
 # --- #6 review: retries, races, URL form, byte cap, way out of Held, narration, rule checks, file location
 m $SC '            if r.returncode:' '            if False:' $ST "a failed claude call is unusable"
-m $SC "WHERE slug = ? AND state = 'approved'\"" "WHERE slug = ?\"" $ST "writer keeps a Founder move made during its call"
-m $SC "WHERE slug = ? AND state = 'scripted'\"" "WHERE slug = ?\"" $ST "judge keeps a Founder move made during its call"
-m $SC '("flagged" if hold else "scripted", row["slug"])' '("scripted", row["slug"])' $ST "a writer hold is flagged"
+m $SC 'WHERE slug = ? AND state = ?"' 'WHERE slug = ? AND ? IS NOT NULL"' $ST "a step keeps a Founder move made during its call"
 m $SC 'if not re.fullmatch(r"https://[^\s\"\\<>]+", url):' 'if not re.fullmatch(r"https?://\S+", url):' $ST "source URL can't break curl's config line"
 m $SC 'if not re.fullmatch(r"https://[^\s\"\\<>]+", url):' 'if not re.fullmatch(r"https?://[^\s\"\\<>]+", url):' $ST "https sources only"
 m $SC 'fetch(url, max_bytes=SOURCE_BYTES, pin=ip)' 'fetch(url, pin=ip)' $ST "source download byte-capped"
@@ -180,10 +172,10 @@ m $L '[u.hostname] if literal else ' '' $ST "SSRF: address literals skip DNS"
 m $L '    if pin:' '    if False:' $ST "SSRF: fetch pinned to the checked address"
 m $SC 'fetch(url, max_bytes=SOURCE_BYTES, pin=ip)' 'fetch(url, max_bytes=SOURCE_BYTES)' $ST "SSRF: source fetch passes its pin"
 m $L 'return codecs.getincrementaldecoder("utf-8")().decode(body[:max_bytes])' 'return body[:max_bytes].decode()' $ST "character cut at the cap dropped"
-m $SC 'if n not in {c["claim"] for c in s["claims"]}]' 'if False]' $ST "writer cites every Claim"
-m $SC 'if norm(u) not in spoken]' 'if False]' $ST "unbacked statements are verbatim"
+m $SC 'if n not in cited]' 'if False]' $ST "writer cites every Claim"
+m $SC 'if norm(u) not in said]' 'if False]' $ST "unbacked statements are verbatim"
 m $SC "held += [f'not backed by a Claim" "held += [] and [f'not backed by a Claim" $ST "unbacked narration holds"
-m $SC "data({'hook': s['hook'], 'narration': s['narration']})" '""' $ST "judge sees the narration"
+m $SC 'narration={"hook": s["hook"], "narration": s["narration"]}' 'narration=""' $ST "judge sees the narration"
 m schemas/verdicts.schema.json '"required":["claims","unbacked"]' '"required":["claims"]' $ST "judge must answer for the narration"
 m $SC '    if hold := rules(s, rec):' '    if hold := None:' $ST "rule checks before any fetch"
 m $SC 'if len({domain(u) for u in urls}) < 2:' 'if False:' $ST "fewer than 2 source domains holds"
@@ -193,7 +185,7 @@ m $SC 'QUEUE / (row["folder"] or folder_for(row["state"]))' 'QUEUE / folder_for(
 m $SC 'QUEUE / (row["folder"] or folder_for(row["state"]))' 'QUEUE / (row["folder"] or "approved")' $ST "no folder yet: where its state belongs"
 m $SC '    rewrite_frontmatter(path, row)' '    pass' $ST "Script file frontmatter from the DB"
 m $R 'elif row["state"] == "flagged" and folder == "approved":' 'elif False:' $ST "Held Script sent back to the writer"
-m $R 'db.execute("UPDATE scripts SET hold = NULL' 'None and db.execute("UPDATE scripts SET hold = NULL' $ST "sent-back Script's hold cleared"
+m $R "SET state = 'approved', hold = NULL," "SET state = 'approved'," $ST "sent-back Script's hold cleared"
 m $R '(row["state"] in APPROVE or row["state"] == "flagged") and folder == "rejected"' 'row["state"] in APPROVE and folder == "rejected"' $ST "Held Script rejected"
 m $R 'state = "Held" if row["state"] == "flagged" else row["state"]' 'state = row["state"]' $ST "refused move says Held"
 
@@ -229,5 +221,15 @@ m bin/sv-claude 'if [ -f "$cfg.gate" ]; then' 'if false; then' $I "sv-claude run
 m $A 'WHERE v.state = '"'"'gate1_approved'"'"' AND s.script IS NOT NULL' 'WHERE s.script IS NOT NULL' $I "gate: Gate 1-approved Scripts only"
 m $A 'lines[0] != f"voice {cfg['"'"'voice'"'"']['"'"'vidiq_voice'"'"']}"' 'not lines[0].startswith("voice ")' $I "gate: the fixed voice only"
 m $A '.get("narration") == lines[1]' '.get("narration") is not None' $I "gate: the narration word for word"
+
+# --- #22 Script Phase 2 fields; the hold on the Video
+m $SC 'if norm(w) not in spoken(s)]' 'if False]' $ST "people and terms are said"
+m schemas/script.schema.json '"required":["hook","outline","narration","people","terms","claims"]' '"required":["hook","narration","claims"]' $ST "writer replies need the Phase 2 fields"
+m $SC 'c["source_tag"] = (urllib' 'c["source_tag"] = "x" or (urllib' $ST "source tag from the cited URL"
+m $SC '.removeprefix("www.")' '' $ST "source tag drops www."
+m $SC 'for k in ("pillar", "format_hint") if k in rec]' 'for k in () if k in rec]' $ST "pillar and format_hint in the frontmatter"
+m $SC 'json.dumps([clean(w) for w in s[k]], ensure_ascii=False)' '", ".join(s[k])' $ST "people and terms can't plant a line"
+m $SC '"- " + clean(point)' '"- " + point' $ST "outline can't plant a line"
+m sql/009_hold.sql "UPDATE videos SET hold = (SELECT hold FROM scripts WHERE scripts.slug = videos.slug) WHERE state = 'flagged';" '' $ST "holds kept by the migration"
 
 exit $bad
