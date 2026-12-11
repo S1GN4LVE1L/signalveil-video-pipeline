@@ -8,5 +8,6 @@
   "accent": "#19E3C1",
   "font": "Inter",
   "mono": "JetBrains Mono",
-  "bumper_s": 1.5
+  "bumper_s": 1.5,
+  "bumper_text": "Signalveil"
 }

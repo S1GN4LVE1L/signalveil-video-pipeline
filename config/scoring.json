@@ -56,5 +56,12 @@
   },
   "checks": {
     "min_p": 0.5
+  },
+  "assembly": {
+    "min_s": 35,
+    "max_s": 50,
+    "lufs": -14,
+    "lufs_tolerance": 1,
+    "true_peak": -1.5
   }
 }
