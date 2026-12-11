@@ -118,9 +118,9 @@ video person 'Ada Lovelace says hi.' '["Ada Lovelace"]' '[]'; say person; run
 [ "$(state person)" = flagged ] || fail "a named person alone not Held"
 video lowp 'MCP leaks.' '[]' '[]'; say lowp 0.5; run
 # a spoken number matches its digits either way round ("two point one" = 2.1); a different number still differs
-video nums 'Version 2.1 ships 24 fixes, not twenty five, for 1,000 users, 105 days.' '[]' '[]'
+video nums 'Version 2.1 ships 24 fixes, not twenty five, for 1,000 users, 105 days, error 4 0 4.' '[]' '[]'
 mkdir -p "$SV_MEDIA_DIR/nums" "$SV_MEDIA_DIR/numdiff"
-printf '%s 0.95\n' Version two point one ships twenty-four fixes, not 25, for one thousand users, one hundred and five days. > "$SV_MEDIA_DIR/nums/narration.wav"
+printf '%s 0.95\n' Version two point one ships twenty-four fixes, not 25, for one thousand users, one hundred and five days, error four zero four. > "$SV_MEDIA_DIR/nums/narration.wav"
 video numdiff 'Version 2.1 ships.' '[]' '[]'
 printf '%s 0.95\n' Version two point two ships. > "$SV_MEDIA_DIR/numdiff/narration.wav"
 run

@@ -129,9 +129,11 @@ def digits(tokens):
             i += 1
             continue
         total = cur = 0
+        start = i
         while i < len(tokens):
             t = tokens[i]
-            if t in SMALL and (cur % 100 == 0 or cur % 10 == 0 and cur % 100 >= 20 and SMALL[t] < 10):
+            if t in SMALL and (i == start or cur % 100 == 0 and (cur or total)
+                               or cur % 10 == 0 and cur % 100 >= 20 and SMALL[t] < 10):
                 cur += SMALL[t]
             elif t == "and" and cur and cur % 100 == 0 and i + 1 < len(tokens) and tokens[i + 1] in SMALL:
                 pass  # "one hundred and five"
