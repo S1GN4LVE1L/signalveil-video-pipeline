@@ -45,7 +45,7 @@ def kokoro(text, out):
     finally:
         src.unlink()
     if r.returncode or not out.is_file():
-        log(f"Kokoro exited {r.returncode}: {r.stderr.strip()[:300]}")
+        log(f"Kokoro exited {r.returncode}: {' '.join(r.stderr.split())[-300:]}")
         return False
     return True
 

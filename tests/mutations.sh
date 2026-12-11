@@ -218,6 +218,7 @@ m $V 'WHERE v.state = '"'"'gate1_approved'"'"' AND s.script IS NOT NULL"""' 'WHE
 m $V 'WHERE slug = ? AND resolved_at IS NULL", (f"VOICE-{slug}",))' 'WHERE 0 AND slug = ?", (f"VOICE-{slug}",))' $VT "voice: Attention resolved on success"
 m $V '        note_provider(row, provider)' '        pass' $VT "voice: voice_provider in the Script file"
 m $R " AND slug NOT GLOB 'VOICE-*'" "" $VT "reconcile leaves voice Attention to voice.py"
+m $V "split())[-300:]" "split())[:300]" $VT "Kokoro's failure log keeps the end of stderr"
 m mcp/agents/voice.input-re '[^][<>{}[:cntrl:]]' '[^<>{}[:cntrl:]]' $I "voice worker refuses [bracketed] audio tags"
 m $V '    if bad := sorted(set(UNSAYABLE.findall(narration))):' '    if bad := []:' $VT "voice: unsayable narration skips vidIQ"
 m $V 're.search(r"\{.*\}", reply or "", re.S).group(0)' 'reply or ""' $VT "voice: fenced reply still used"

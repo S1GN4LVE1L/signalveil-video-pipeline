@@ -44,6 +44,7 @@ EOF
 cat > "$t/bin/kokoro" <<EOF
 #!/bin/sh
 echo "\$*" >> "$t/kokoro.log"; [ -z "\$FAKE_KOKORO_SLEEP" ] || sleep "\$FAKE_KOKORO_SLEEP"
+[ -z "\$FAKE_KOKORO_FAIL" ] || { printf 'Warning: %0400d\\nerror: the real reason\\n' 0 >&2; exit 2; }
 while [ \$# -gt 0 ]; do case "\$1" in -m) v=\$2; shift 2 ;; -o) o=\$2; shift 2 ;; -i) i=\$2; shift 2 ;; *) shift ;; esac; done
 cat "\$i" > "$t/kokoro-in"; printf 'RIFFfake-%s' "\$v" > "\$o"
 EOF
@@ -173,6 +174,11 @@ sql "DELETE FROM videos WHERE slug = 'broken'"
 video hang gate1_approved; FAKE_KOKORO_SLEEP=5 SV_KOKORO_TIMEOUT=1 run
 [ -z "$(vo hang provider)" ] && [ -n "$(sql "SELECT 1 FROM attention WHERE slug = 'VOICE-hang' AND resolved_at IS NULL")" ] || fail "hung Kokoro not stopped"
 run; [ "$(vo hang provider)" = kokoro ] || fail "hung Kokoro not retried"
+
+# a failed Kokoro's log line ends with the end of its stderr, where the real error is, not its leading warnings
+video loud gate1_approved; FAKE_KOKORO_FAIL=1 run
+grep -q 'Kokoro exited 2: .*error: the real reason' "$t/err" || fail "Kokoro's real error not logged: $(cat "$t/err")"
+sql "DELETE FROM videos WHERE slug = 'loud'"
 
 # --- Kokoro missing: no voiceover, Attention until it works, then resolved
 printf '310\n' > "$t/balances"; rm -f "$t/balance-calls"; video nokokoro gate1_approved
