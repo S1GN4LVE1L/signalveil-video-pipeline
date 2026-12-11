@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 bad=0
 m() { bash tests/mutate.sh "$@" || bad=1; }
 T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh L=lib/svdb.py SC=bin/scripts.py ST=tests/scripts_test.sh V=bin/voice.py VT=tests/voice_test.sh A=lib/approved.py
-P=bin/shots.py PT=tests/shots_test.sh SL=lib/shotlist.py K=bin/check.py KT=tests/check_test.sh
+P=bin/shots.py PT=tests/shots_test.sh SL=lib/shotlist.py K=bin/check.py KT=tests/check_test.sh X=bin/assemble.py XT=tests/assemble_test.sh
 
 # --- #4 Opportunities
 m $I "(?<!sv-)\\bclaude" "\\bclaude" $I "gateway callers allowed"
@@ -308,7 +308,36 @@ m $K "NOT IN (SELECT slug FROM videos WHERE state = 'producing')" 'NOT IN (SELEC
 m $K '        except Exception as e:  # one bad Video must not stop the others; it stays before Gate 2' '        except ZeroDivisionError as e:' $KT "check: a bad Video doesn't stop the run"
 m $R "
                            AND slug NOT GLOB 'CHECKS-*'" "" $KT "reconcile leaves checks Attention to check.py"
-m $R "CASE WHEN slug IN (SELECT slug FROM checks) THEN 'checked' ELSE 'approved' END" "'approved'" $KT "reconcile: a Held Voiceover accepted is checked"
-m $R "CASE WHEN slug IN (SELECT slug FROM checks) THEN 'checked' ELSE 'approved' END" "'checked'" $ST "reconcile: a Held Script still goes back"
+m $R "WHEN slug IN (SELECT slug FROM checks) THEN 'checked' ELSE" "WHEN 0 THEN 'checked' ELSE" $KT "reconcile: a Held Voiceover accepted is checked"
+m $R "WHEN slug IN (SELECT slug FROM checks) THEN 'checked' ELSE 'approved' END" "ELSE 'checked' END" $ST "reconcile: a Held Script still goes back"
 m $K '    if not db.execute("UPDATE attention SET message = ? WHERE slug = ? AND resolved_at IS NULL", (message, f"CHECKS-{slug}")).rowcount:' '    if not db.execute("UPDATE attention SET message = ? WHERE 0", (message,)).rowcount:' $KT "check: one open Attention item per Video, kept current"
+# --- #10 assembly
+m $X 'if s["type"] != "thumbnail_plate"]' ']' $XT "assemble: thumbnail plates not in the runtime"
+m $X 'runtime = sum(s["duration_s"] for _, s in shots)' 'runtime = total / FPS' $XT "assemble: Shots scaled to the Voiceover"
+m $X 'outline[start * len(outline) // total]' 'outline[0]' $XT "assemble: fallback card is the Outline point narrated then"
+m $X 'if r and r["clip_file"]:' 'if r:' $XT "assemble: a Shot that fell back is a card"
+m $X '{"text": c["text"], "source_tag"' '{"text": "", "source_tag"' $XT "assemble: stat card shows the Claim"
+m $X '        elif op == "replace":' '        elif False:' $XT "assemble: a word heard differently keeps its heard time"
+m $X 'if norm(piece) or not shown:' 'if True:' $XT "assemble: punctuation joins the word before"
+m $X 'PAGE = 3' 'PAGE = 6' $XT "assemble: caption pages of up to 3 words"
+m $X '.replace("{", "\\{")' '' $XT "assemble: braces shown in ffmpeg captions"
+m $X 'return s.replace("\\", "\\⁠")' 'return s' $XT "assemble: backslashes shown in ffmpeg captions"
+m $X '"-ar", 48000, "-ac", 2, pub / "narration.wav"' 'pub / "narration.wav"' $XT "assemble: Voiceover normalised to 48 kHz"
+m $X 'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},' '' $XT "assemble: Shot normalised to the theme size"
+m $X '"-i", clips[s["props"]["src"]], "-an",' '"-i", clips[s["props"]["src"]],' $XT "assemble: Shot normalised silent"
+m $X 'render, failed2 = ffmpeg_render(work, bumper, segs, bumper + total)' 'render, failed2 = None, "off"' $XT "assemble: ffmpeg renders when Remotion fails"
+m $X '    loudnorm(render, final)' '    shutil.copy(render, final)' $XT "assemble: loudness normalised"
+m $X 'length = CFG["min_s"] <= d <= CFG["max_s"]' 'length = True' $XT "assemble: length checked"
+m $X 'size = (v.get("width"), v.get("height")) == (W, H)' 'size = True' $XT "assemble: size checked"
+m $X 'codecs = (v.get("codec_name"), a.get("codec_name")) == ("h264", "aac")' 'codecs = True' $XT "assemble: codecs checked"
+m $X 'loud = l is not None and abs(l - CFG["lufs"]) <= CFG["lufs_tolerance"]' 'loud = True' $XT "assemble: loudness checked"
+m $X '"flagged" if hold else "gate2_pending"' '"gate2_pending"' $XT "assemble: a failed check Holds the Short"
+m $X 'failed_checks = [name for name, ok in results if not ok]' 'failed_checks = [name for name, ok in results if not ok] + ["x"]' $XT "assemble: Held only on a failed check"
+m $X 'LEFT JOIN voiceovers' 'JOIN voiceovers' $XT "assemble: a checked Video missing its Voiceover is in Attention"
+m $X "    if not db.execute(\"UPDATE attention SET message = ? WHERE slug = ? AND resolved_at IS NULL\", (message, f\"ASSEMBLY-{slug}\")).rowcount:" '    if not db.execute("UPDATE attention SET message = ? WHERE 0", (message,)).rowcount:' $XT "assemble: one open Attention item per Video, kept current"
+m $X "NOT IN (SELECT slug FROM videos WHERE state = 'checked')" 'NOT IN (SELECT slug FROM videos)' $XT "assemble: Attention resolved once out of checked"
+m $X "    db.execute(\"UPDATE attention SET resolved_at = datetime('now') WHERE slug = ? AND resolved_at IS NULL\", (f\"ASSEMBLY-{slug}\",))" '    pass' $XT "assemble: Attention resolved once assembled"
+m $X '        except Exception as e:  # one bad Video must not stop the others; it stays before Gate 2' '        except ZeroDivisionError as e:' $XT "assemble: a bad Video doesn't stop the run"
+m $R " AND slug NOT GLOB 'ASSEMBLY-*'" "" $XT "reconcile leaves assembly Attention to assemble.py"
+m $R "WHEN slug IN (SELECT slug FROM assemblies) THEN 'gate2_pending'" "WHEN 0 THEN 'gate2_pending'" $XT "reconcile: a Held render accepted goes to Gate 2"
 exit $bad
