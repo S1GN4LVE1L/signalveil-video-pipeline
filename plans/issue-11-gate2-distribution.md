@@ -24,7 +24,7 @@ Issue: GitHub #11. Plan Phase 7 (v1 cut: a simple title and thumbnail, no vidIQ 
     - snippet: title, description;
     - status: `privacyStatus: private`, `publishAt` (RFC 3339 with the local offset), `selfDeclaredMadeForKids: false`, `containsSyntheticMedia: true`.
   - Description: `Sources:` and each Claim's source link (each link once, in Claim order), then "The voice and some visuals in this video are AI-made."
-  - The video id is stored and the state set to `scheduled` (folder published/) first; then `thumbnails.set`. A thumbnail that fails is an Attention item (set it in Studio), never a second insert.
+  - The video id is stored first; then `thumbnails.set`, then `scheduled` (folder published/). A thumbnail that fails is an `UPLOAD-<slug>` Attention item and only the thumbnail is tried again next run, never a second insert.
 - **Idempotency**: the session URI is stored in `uploads` (slug PRIMARY KEY, a plain INSERT) before any byte is sent.
   - A re-run with a `video_id` skips the upload.
   - A re-run with only a session asks for its status (`Content-Range: bytes */size`): finished gives the id; 308 resumes after the `Range` it reports (inclusive; none means from 0); a 5xx or network error is tried again next run.

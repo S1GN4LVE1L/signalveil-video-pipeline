@@ -140,6 +140,9 @@ touch "$t/srv/revoked"; distribute && fail "distribute.py ran with a revoked tok
   && grep -qF "bin/youtube-auth.py" <<< "$(att auth)" || fail "invalid_grant not one UPLOAD-auth item naming youtube-auth.py: $(att auth)"
 [ "$(jq -c 'select(.path != "/token")' "$log" | wc -l)" = 0 ] || fail "a YouTube request was made with a refused token"
 [ "$(state a)$(state c)" = gate2_approvedgate2_approved ] || fail "a refused token Held or moved a Video"
+touch "$t/srv/revoked"; distribute && fail "distribute.py ran with a revoked token"
+[ "$(sql "SELECT count(*) || '|' || count(resolved_at) FROM attention WHERE slug = 'UPLOAD-auth'")" = "1|0" ] \
+  || fail "UPLOAD-auth not one item kept open over two refused runs: $(sql "SELECT * FROM attention WHERE slug = 'UPLOAD-auth'")"
 reconcile; [ -n "$(att auth)" ] || fail "reconcile resolved UPLOAD-auth"
 # an item of a Video no longer waiting to be sent is resolved
 sql "INSERT INTO attention (slug, message) VALUES ('UPLOAD-c', 'x'); UPDATE videos SET state = 'rejected' WHERE slug = 'c'"; distribute || true
