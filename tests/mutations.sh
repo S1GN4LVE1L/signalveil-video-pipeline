@@ -225,7 +225,7 @@ m $A '.get("narration") == lines[1]' '.get("narration") is not None' $I "gate: t
 
 # --- #22 Script Phase 2 fields; the hold on the Video
 m $SC 'if norm(w) not in spoken(s)]' 'if False]' $ST "people and terms are said"
-m schemas/script.schema.json '"required":["hook","outline","narration","people","terms","claims"]' '"required":["hook","narration","claims"]' $ST "writer replies need the Phase 2 fields"
+m schemas/script.schema.json '"required":["hook","outline","narration","people","terms","claims","shots"]' '"required":["hook","narration","claims","shots"]' $ST "writer replies need the Phase 2 fields"
 m $SC 'c["source_tag"] = (urllib' 'c["source_tag"] = "x" or (urllib' $ST "source tag from the cited URL"
 m $SC '.removeprefix("www.")' '' $ST "source tag drops www."
 m $SC 'for k in ("pillar", "format_hint") if k in rec]' 'for k in () if k in rec]' $ST "pillar and format_hint in the frontmatter"
@@ -234,6 +234,7 @@ m $SC '"- " + clean(point)' '"- " + point' $ST "outline can't plant a line"
 m sql/009_hold.sql "UPDATE videos SET hold = (SELECT hold FROM scripts WHERE scripts.slug = videos.slug) WHERE state = 'flagged';" '' $ST "holds kept by the migration"
 
 # --- #8 Shots
+m schemas/script.schema.json '"claims","shots"]' '"claims"]' $ST "shots: writer replies need a Shot list"
 m $SL "if t is None or t[\"type\"] != s[\"type\"]:" "if t is None:" $ST "shots: a local type on a Higgsfield template is refused"
 m $SL 'slot_errs = schema_errors(t["slots"], s["slots"], f"Shot {i} slots")' 'slot_errs = []' $ST "shots: slot values checked against their template"
 m $SL 'get("claim", 0) > n_claims' 'get("claim", 0) > 99' $ST "shots: a stat card names one of the Script's Claims"
