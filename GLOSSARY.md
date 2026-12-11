@@ -54,6 +54,13 @@ _Avoid_: Draft (once approved), copy
 
 ## Videos
 
+**Outline**:
+The ordered list of points a Script's narration makes, written with the Script so later steps can plan Shots against it.
+_Avoid_: Beats (Beat is a news area)
+
+**Source tag**:
+The on-screen credit for a Claim: the host of its cited source, set by code, never written by a model.
+
 **Video**:
 One finished render, of kind `short` or `long`.
 _Avoid_: Clip (for anything not cut from a parent), post, upload
@@ -101,7 +108,7 @@ The founder's approval of a Script, after fact checks.
 _Avoid_: Script review
 
 **Held**:
-A Script the judge or a rule check stopped before Gate 1, waiting for the Founder to reject it or send it back to the writer.
+A Video stopped by the judge or a rule check (so far only before Gate 1, over its Script), waiting for the Founder to reject it or send it back to the step that held it.
 _Avoid_: Flagged, escalated (in Founder-facing text)
 
 **Gate 2**:
