@@ -81,8 +81,9 @@ run; [ "$(calls voice)" = 1 ] || fail "a Video with a voiceover was voiced again
 printf '400\n390\n' > "$t/balances"; rm -f "$t/balance-calls"; video cheap gate1_approved; run
 [ "$(vo cheap credits)" = 10 ] && [ "$(credits)" = 38 ] || fail "actual charge not booked: $(vo cheap credits), total $(credits)"
 # a balance that rose during the call (a top-up) is a charge of 0, never a negative one
-printf '400\n450\n' > "$t/balances"; rm -f "$t/balance-calls"; video topup gate1_approved; run
-[ "$(vo topup credits)" = 0 ] && [ "$(credits)" = 38 ] || fail "a top-up was booked as a negative charge: $(vo topup credits), total $(credits)"
+sql "DELETE FROM api_calls"; printf '400\n450\n' > "$t/balances"; rm -f "$t/balance-calls"; video topup gate1_approved; run
+[ "$(vo topup provider)" = vidiq ] || fail "top-up case did not reach vidIQ"
+[ "$(vo topup credits)" = 0 ] && [ "$(credits)" = 0 ] || fail "a top-up was booked as a negative charge: $(vo topup credits), total $(credits)"
 
 # --- 2. a forced vidIQ failure, the daily cap or the credit floor gives a Kokoro voiceover, recorded with why
 kokoro_ok() {  # <slug> <reason pattern>
