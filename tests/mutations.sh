@@ -196,7 +196,6 @@ m $R 'elif row["state"] == "flagged" and folder == "approved":' 'elif False:' $S
 m $R 'db.execute("UPDATE scripts SET hold = NULL' 'None and db.execute("UPDATE scripts SET hold = NULL' $ST "sent-back Script's hold cleared"
 m $R '(row["state"] in APPROVE or row["state"] == "flagged") and folder == "rejected"' 'row["state"] in APPROVE and folder == "rejected"' $ST "Held Script rejected"
 m $R 'state = "Held" if row["state"] == "flagged" else row["state"]' 'state = row["state"]' $ST "refused move says Held"
-exit $bad
 
 # --- #7 Voiceover
 m $V 'if used + est > VIDIQ["credits_per_day"]:' 'if False:' $VT "voice: daily cap"
@@ -219,8 +218,15 @@ m $V 'WHERE v.state = '"'"'gate1_approved'"'"' AND s.script IS NOT NULL"""' 'WHE
 m $V 'WHERE slug = ? AND resolved_at IS NULL", (f"VOICE-{slug}",))' 'WHERE 0 AND slug = ?", (f"VOICE-{slug}",))' $VT "voice: Attention resolved on success"
 m $V '        note_provider(row, provider)' '        pass' $VT "voice: voice_provider in the Script file"
 m $R " AND slug NOT GLOB 'VOICE-*'" "" $VT "reconcile leaves voice Attention to voice.py"
-m mcp/agents/voice.input-re '[^][<>{}[:cntrl:]]' '[^<>{}[:cntrl:]]' $VT "voice: [bracketed] audio tags refused"
+m mcp/agents/voice.input-re '[^][<>{}[:cntrl:]]' '[^<>{}[:cntrl:]]' $I "voice worker refuses [bracketed] audio tags"
+m $V '    if bad := sorted(set(UNSAYABLE.findall(narration))):' '    if bad := []:' $VT "voice: unsayable narration skips vidIQ"
+m $V 're.search(r"\{.*\}", reply or "", re.S).group(0)' 'reply or ""' $VT "voice: fenced reply still used"
+m $V 'folder / "narration.wav", spent, fallback' 'folder / "narration.wav", 0, fallback' $VT "voice: charge of a failed vidIQ call kept"
+m $V '                           timeout=KOKORO_TIMEOUT)' '                           )' $VT "voice: hung Kokoro stopped"
+m $V '        except Exception as e:  # one bad Script must not stop the others' '        except ZeroDivisionError as e:' $VT "voice: a bad Script doesn't stop the run"
 m bin/sv-claude 'if [ -f "$cfg.gate" ]; then' 'if false; then' $I "sv-claude runs the approval gate"
 m $A 'WHERE v.state = '"'"'gate1_approved'"'"' AND s.script IS NOT NULL' 'WHERE s.script IS NOT NULL' $I "gate: Gate 1-approved Scripts only"
 m $A 'lines[0] != f"voice {cfg['"'"'voice'"'"']['"'"'vidiq_voice'"'"']}"' 'not lines[0].startswith("voice ")' $I "gate: the fixed voice only"
 m $A '.get("narration") == lines[1]' '.get("narration") is not None' $I "gate: the narration word for word"
+
+exit $bad

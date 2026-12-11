@@ -43,7 +43,7 @@ EOF
 # fake kokoro: kokoro -m <voice> -o <wav> -i <txt>; logs its args and input, writes a fake WAV naming the voice
 cat > "$t/bin/kokoro" <<EOF
 #!/bin/sh
-echo "\$*" >> "$t/kokoro.log"
+echo "\$*" >> "$t/kokoro.log"; [ -z "\$FAKE_KOKORO_SLEEP" ] || sleep "\$FAKE_KOKORO_SLEEP"
 while [ \$# -gt 0 ]; do case "\$1" in -m) v=\$2; shift 2 ;; -o) o=\$2; shift 2 ;; -i) i=\$2; shift 2 ;; *) shift ;; esac; done
 cat "\$i" > "$t/kokoro-in"; printf 'RIFFfake-%s' "\$v" > "\$o"
 EOF
@@ -124,6 +124,24 @@ kokoro_ok nobal 'balance unknown'; [ "$(calls voice)" = "$vc" ] || fail "vidIQ c
 printf '400\n400\n' > "$t/balances"; rm -f "$t/balance-calls"; video tags gate1_approved 'It [laughs] leaked tokens.'; run
 [ "$(vo tags provider)" = kokoro ] || fail "bracketed narration sent to vidIQ"
 [ "$(calls voice)" = "$vc" ] || fail "bracketed narration reached the voice worker"
+# so does one with a line break or braces; neither costs a balance call or a reservation
+bc=$(calls balance); before=$(credits)
+video nl gate1_approved "Line one.
+Line two."; video braces gate1_approved 'Tokens {all of them} leaked.'; run
+for s in tags nl braces; do vo "$s" fallback | grep -q "can't take" || fail "$s: reason not given: $(vo "$s" fallback)"; done
+[ "$(calls voice),$(calls balance),$(credits)" = "$vc,$bc,$before" ] || fail "unsayable narration asked vidIQ or reserved credits"
+# a fenced or chatty reply still yields the MP3 vidIQ charged for
+printf '400\n372\n' > "$t/balances"; rm -f "$t/balance-calls"; video fenced gate1_approved
+FAKE_VOICE='Here it is:
+```json
+{"audio_url": "https://cdn.vidiq.example/a.mp3", "duration_s": 44}
+```' run
+[ "$(vo fenced provider)" = vidiq ] || fail "a fenced reply was not used"
+# vidIQ charged but its MP3 was unusable: Kokoro is the voice, and the charge is still on the Video
+sql "DELETE FROM api_calls"; printf '400\n372\n' > "$t/balances"; rm -f "$t/balance-calls"; video charged gate1_approved
+FAKE_VOICE='{"audio_url": "https://cdn.vidiq.example/big.mp3"}' run
+[ "$(vo charged provider),$(vo charged credits)" = "kokoro,28" ] || fail "charge for an unusable MP3 lost: $(vo charged 'provider, credits')"
+sql "DELETE FROM api_calls"
 
 # --- 3. a draft run uses Kokoro only and spends no credits
 printf '400\n' > "$t/balances"; video draft gate1_approved; vc=$(calls voice); bc=$(calls balance); before=$(credits)
@@ -142,6 +160,19 @@ for st in approved judged flagged; do video "st-$st" "$st" "Not past Gate 1 whil
 printf '400\n372\n' > "$t/balances"; rm -f "$t/balance-calls"; run
 grep -l 'Not past Gate 1' "$t"/voice.* && fail "a Video not past Gate 1 reached the voice worker"
 [ -z "$(sql "SELECT slug FROM voiceovers WHERE slug LIKE 'st-%'")" ] || fail "a Video not past Gate 1 got a voiceover"
+
+# --- a Script without a narration is put in Attention; the other Videos are still voiced
+sql "INSERT INTO opportunities (opp_id, record, state, first_seen, updated_at) VALUES ('opp-broken', '{}', 'Scored', '2026-03-09', '2026-03-09');
+     INSERT INTO videos (slug, state, folder, opp_id) VALUES ('broken', 'gate1_approved', 'approved', 'opp-broken');
+     INSERT INTO scripts (slug, script) VALUES ('broken', '{\"hook\": \"x\"}')"
+printf '310\n' > "$t/balances"; rm -f "$t/balance-calls"; video after-broken gate1_approved; run
+[ "$(vo after-broken provider)" = kokoro ] || fail "a broken Script stopped the run"
+[ -n "$(sql "SELECT 1 FROM attention WHERE slug = 'VOICE-broken' AND resolved_at IS NULL")" ] || fail "broken Script not in Attention"
+sql "DELETE FROM videos WHERE slug = 'broken'"
+# a Kokoro that hangs is stopped and treated as failed
+video hang gate1_approved; FAKE_KOKORO_SLEEP=5 SV_KOKORO_TIMEOUT=1 run
+[ -z "$(vo hang provider)" ] && [ -n "$(sql "SELECT 1 FROM attention WHERE slug = 'VOICE-hang' AND resolved_at IS NULL")" ] || fail "hung Kokoro not stopped"
+run; [ "$(vo hang provider)" = kokoro ] || fail "hung Kokoro not retried"
 
 # --- Kokoro missing: no voiceover, Attention until it works, then resolved
 printf '310\n' > "$t/balances"; rm -f "$t/balance-calls"; video nokokoro gate1_approved

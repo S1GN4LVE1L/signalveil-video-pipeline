@@ -99,5 +99,5 @@ def vidiq_balance():
     reply = worker("balance", "balance\n")
     if reply and re.fullmatch(r"[0-9]{1,9}", reply):
         return int(reply)
-    print(f"{pathlib.Path(sys.argv[0]).stem}: vidIQ balance unreadable ({(reply or '')[:40]!r})", file=sys.stderr)
+    print(f"{pathlib.Path(sys.argv[0]).stem}: vidIQ balance unreadable ({(reply or '')[:40]!r}); no vidIQ call while it is", file=sys.stderr)
     return None

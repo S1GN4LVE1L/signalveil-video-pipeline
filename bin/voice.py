@@ -22,6 +22,8 @@ from reconcile import folder_for
 CFG = json.loads(pathlib.Path(os.environ.get("SV_SCORING") or REPO / "config/scoring.json").read_text())
 VOICE, VIDIQ = CFG["voice"], CFG["vidiq"]
 KOKORO = os.environ.get("SV_KOKORO") or str(pathlib.Path.home() / ".local/share/signalveil/kokoro/bin/kokoro")
+KOKORO_TIMEOUT = int(os.environ.get("SV_KOKORO_TIMEOUT") or 900)  # seconds; CPU-only Kokoro takes about a minute per Short
+UNSAYABLE = re.compile(r"[\[\]<>{}\x00-\x1f\x7f]")  # vidIQ acts out [tags]; the voice worker's input rule refuses the rest
 FAILED = "voiceover failed: "
 
 
@@ -35,9 +37,10 @@ def kokoro(text, out):
     src = out.with_suffix(".txt")
     src.write_text(text)
     try:
-        r = subprocess.run([KOKORO, "-m", VOICE["kokoro_voice"], "-o", str(out), "-i", str(src)], capture_output=True, text=True)
-    except OSError as e:
-        log(f"Kokoro could not start: {e}")
+        r = subprocess.run([KOKORO, "-m", VOICE["kokoro_voice"], "-o", str(out), "-i", str(src)], capture_output=True, text=True,
+                           timeout=KOKORO_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log(f"Kokoro failed to run: {e}")
         return False
     finally:
         src.unlink()
@@ -50,9 +53,9 @@ def kokoro(text, out):
 def vidiq_mp3(narration, out):
     """vidIQ's MP3 of the narration saved to out; True on success. The reply names only a URL, fetched by plain code."""
     reply = worker("voice", f"voice {VOICE['vidiq_voice']}\n{narration}\n")
-    try:
-        url = json.loads(reply or "")["audio_url"]
-    except (ValueError, KeyError, TypeError):
+    try:  # the reply's first {...}: a model may fence it or add a sentence
+        url = json.loads(re.search(r"\{.*\}", reply or "", re.S).group(0))["audio_url"]
+    except (ValueError, KeyError, TypeError, AttributeError):
         log(f"voice worker reply unusable: {(reply or '')[:200]!r}")
         return False
     if not (isinstance(url, str) and re.fullmatch(r"https://[^\s\"\\<>]+", url) and (ip := public_ip(url))):
@@ -83,7 +86,10 @@ def why_not_vidiq(db, est):
 def voice_one(db, slug, narration):
     est = math.ceil(len(narration) / 1000) * VOICE["credits_per_1000_chars"]
     folder = MEDIA / slug
-    fallback, balance = why_not_vidiq(db, est)
+    if bad := sorted(set(UNSAYABLE.findall(narration))):
+        fallback, balance = f"narration has characters vidIQ can't take ({' '.join(map(repr, bad))})", None
+    else:
+        fallback, balance = why_not_vidiq(db, est)
     spent = 0
     if fallback is None:
         db.execute("INSERT INTO api_calls (day, api, n) VALUES (?, 'vidiq_credits', ?) ON CONFLICT DO UPDATE SET n = n + excluded.n",
@@ -100,7 +106,7 @@ def voice_one(db, slug, narration):
         fallback = "vidIQ voiceover failed"
     if not kokoro(narration, folder / "narration.wav"):
         return None
-    return "kokoro", VOICE["kokoro_voice"], folder / "narration.wav", 0, fallback
+    return "kokoro", VOICE["kokoro_voice"], folder / "narration.wav", spent, fallback  # spent: charged by a vidIQ call that failed
 
 
 def approved(db, slug=None):
@@ -131,7 +137,11 @@ def main():
         sys.exit(0 if ok else "voice: Kokoro draft failed")
     for row in approved(db):
         slug = row["slug"]
-        made = voice_one(db, slug, json.loads(row["script"])["narration"])
+        try:
+            made = voice_one(db, slug, json.loads(row["script"])["narration"])
+        except Exception as e:  # one bad Script must not stop the others
+            log(f"{slug}: {e!r}")
+            made = None
         if made is None:
             db.execute("INSERT OR IGNORE INTO attention (slug, message) VALUES (?, ?)",
                        (f"VOICE-{slug}", FAILED + "neither vidIQ nor Kokoro made it; tried again next run"))
