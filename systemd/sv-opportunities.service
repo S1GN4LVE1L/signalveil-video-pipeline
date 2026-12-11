@@ -1,0 +1,7 @@
+[Unit]
+Description=Signalveil: score the day's Opportunities from the Digest
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/.config/signalveil/env
+ExecStart=@REPO@/bin/stage.sh feed-opportunities.sh

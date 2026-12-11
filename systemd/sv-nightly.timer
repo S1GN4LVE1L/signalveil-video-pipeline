@@ -1,0 +1,9 @@
+[Unit]
+Description=Signalveil: nightly backup and retention at 03:30
+
+[Timer]
+OnCalendar=*-*-* 03:30
+Persistent=true
+
+[Install]
+WantedBy=timers.target

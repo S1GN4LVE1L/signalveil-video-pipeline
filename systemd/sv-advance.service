@@ -1,0 +1,7 @@
+[Unit]
+Description=Signalveil: reconcile folder moves and run each next step
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/.config/signalveil/env
+ExecStart=@REPO@/bin/advance.sh
