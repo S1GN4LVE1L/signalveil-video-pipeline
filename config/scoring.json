@@ -40,5 +40,17 @@
     "kokoro_voice": "af_heart",
     "credits_per_1000_chars": 28,
     "max_mp3_bytes": 2000000
+  },
+  "higgsfield": {
+    "credits_per_short": 120,
+    "credits_per_day": 400,
+    "credits_per_month": 1500,
+    "max_attempts": 3,
+    "max_share": 0.2,
+    "image_model": "nano_banana_pro",
+    "image_credits": 2,
+    "video_model": "kling3_0_turbo",
+    "video_credits_per_s": 1.5,
+    "max_bytes": 50000000
   }
 }

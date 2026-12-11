@@ -18,11 +18,11 @@ from svdb import QUEUE, TODAY, connect, write_note_section
 
 FOLDERS = ("pending", "approved", "rejected", "ready", "flagged", "published")
 # state waiting on the Founder -> state after approval
-APPROVE = {"proposed": "approved", "judged": "gate1_approved", "gate2_pending": "gate2_approved"}
+APPROVE = {"proposed": "approved", "judged": "gate1_approved", "stills_pending": "stills_approved", "gate2_pending": "gate2_approved"}
 
 
 def folder_for(state):
-    if state in ("proposed", "judged"):
+    if state in ("proposed", "judged", "stills_pending"):
         return "pending"
     if state == "gate2_pending":
         return "ready"
@@ -56,10 +56,10 @@ def rewrite_frontmatter(path, row):
 
 def write_attention_note(db):
     problems = db.execute("SELECT slug, message FROM attention WHERE resolved_at IS NULL ORDER BY id").fetchall()
-    waiting = db.execute("SELECT slug, state FROM videos WHERE state IN ('proposed','judged','gate2_pending') ORDER BY slug").fetchall()
+    waiting = db.execute("SELECT slug, state FROM videos WHERE state IN ('proposed','judged','stills_pending','gate2_pending') ORDER BY slug").fetchall()
     out = ["## Attention", ""]
     out += [f"- ⚠ [[{p['slug']}]]: {p['message']}" for p in problems]
-    label = {"proposed": "pick or reject", "judged": "Gate 1", "gate2_pending": "Gate 2"}
+    label = {"proposed": "pick or reject", "judged": "Gate 1", "stills_pending": "Stills approval", "gate2_pending": "Gate 2"}
     out += [f"- [[{w['slug']}]]: waiting for {label[w['state']]}" for w in waiting]
     if not problems and not waiting:
         out.append("- nothing waiting")
@@ -86,7 +86,7 @@ def reconcile_item(db, slug, paths, new):
         else:
             rewrite_frontmatter(path, row)  # hand edits are overwritten even while the move is refused
             state = "Held" if row["state"] == "flagged" else row["state"]
-            return attention(db, slug, f"moved to {folder}/ while {state}; only a pick, Gate 1, Gate 2 or a Held Script can be approved or rejected. Move it back to {home}/", new)
+            return attention(db, slug, f"moved to {folder}/ while {state}; only a pick, Gate 1, Stills, Gate 2 or a Held Script can be approved or rejected. Move it back to {home}/", new)
         row = db.execute("SELECT * FROM videos WHERE slug = ?", (slug,)).fetchone()
     rewrite_frontmatter(path, row)
     target = QUEUE / folder_for(row["state"]) / path.name
@@ -128,10 +128,10 @@ def main():
     for row in db.execute("SELECT slug, folder FROM videos WHERE folder IS NOT NULL AND state NOT IN ('rejected', 'scheduled')").fetchall():
         if row["slug"] not in files:
             open_now.add((row["slug"], attention(db, row["slug"], f"file is missing from {row['folder']}/", new)))
-    # competitors.py and voice.py raise and resolve their own competitor-UC<channel> and VOICE-<slug> items;
+    # competitors.py, voice.py and shots.py raise and resolve their own competitor-UC<channel>, VOICE- and SHOTS-<slug> items;
     # GLOB is case-sensitive and Video slugs are lowercase
     for a in db.execute("""SELECT id, slug, message FROM attention WHERE resolved_at IS NULL
-                           AND slug NOT GLOB 'competitor-UC*' AND slug NOT GLOB 'VOICE-*'""").fetchall():
+                           AND slug NOT GLOB 'competitor-UC*' AND slug NOT GLOB 'VOICE-*' AND slug NOT GLOB 'SHOTS-*'""").fetchall():
         if (a["slug"], a["message"]) not in open_now:
             db.execute("UPDATE attention SET resolved_at = datetime('now') WHERE id = ?", (a["id"],))
     write_attention_note(db)

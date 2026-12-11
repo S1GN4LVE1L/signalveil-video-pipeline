@@ -5,7 +5,8 @@
    Opportunity's validated record. The reply must match schemas/script.schema.json, cite every one of the record's Claims
    (by number) with one of its source URLs, and say each of its `people` and `terms` in the hook or narration; it is
    retried once. Claim words come from the Opportunity and each Claim's on-screen source tag from its URL, never the model.
-   Then the Video is `scripted`.
+   Its Shot list (#8) must use config/shots.json templates for their own types (lib/shotlist.py); Higgsfield Shots over 20%
+   of the runtime Hold it. Then the Video is `scripted`.
 2. judge: plain rule checks first (cited sources are https links on at least 2 independent domains; a release Opportunity
    cites a primary source), then plain code fetches only the URLs the Script cites (public addresses on port 443, pinned;
    byte-capped download, text capped), and the tool-less `bin/sv-claude judge` pass gives one verdict per Claim with a quote from its source, and lists any statement
@@ -22,6 +23,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from svdb import PRIMARY_HOSTS, QUEUE, REPO, check_keywords, clean, connect, domain, fetch, public_ip, schema_errors
 from reconcile import folder_for, rewrite_frontmatter
+from shotlist import HF, TEMPLATES, higgsfield_share, renderer, shot_errors
 
 SCRIPT_SCHEMA = json.loads((REPO / "schemas/script.schema.json").read_text())
 VERDICT_SCHEMA = json.loads((REPO / "schemas/verdicts.schema.json").read_text())
@@ -83,7 +85,7 @@ def script_errors(s, rec):
     errs += [f"Claim {n} is not cited" for n in range(1, len(rec["claims"]) + 1) if n not in cited]
     # #9 checks the Voiceover's transcript against these, so each must be said
     errs += [f"{w!r} is not said in the hook or narration" for w in s["people"] + s["terms"] if norm(w) not in spoken(s)]
-    return errs
+    return errs + shot_errors(s["shots"], len(rec["claims"]))
 
 
 def write(rec, _script):
@@ -91,13 +93,16 @@ def write(rec, _script):
     numbered = {"working_title": rec["working_title"], "pillar": rec["pillar"], "format_hint": rec["format_hint"],
                 "claims": [{"claim": i, "text": c["text"]} for i, c in enumerate(rec["claims"], 1)],
                 "source_urls": rec["source_urls"], "security_angle": rec["security_angle"]}
-    s = ask("script", SCRIPT_SCHEMA, lambda s: script_errors(s, rec), opportunity=numbered)
+    templates = {k: {"type": t["type"], "slots": t["slots"]} for k, t in TEMPLATES.items()}
+    s = ask("script", SCRIPT_SCHEMA, lambda s: script_errors(s, rec), opportunity=numbered, templates=templates)
     if s is None:
         return None, "Script writer reply unusable after one retry"
     words = [c["text"] for c in rec["claims"]]
     for c in s["claims"]:  # the Opportunity's words and the source's own host, never the writer's
         c["text"] = words[c["claim"] - 1]
         c["source_tag"] = (urllib.parse.urlsplit(c["source_url"]).hostname or "").removeprefix("www.")
+    if (share := higgsfield_share(s["shots"])) > HF["max_share"]:  # spec story 31, before Gate 1 and any spend
+        return s, f"Higgsfield Shots are {share:.0%} of its runtime, over {HF['max_share']:.0%}"
     return s, None
 
 
@@ -187,7 +192,11 @@ def script_file(db, slug, rec):
         lines += ["## Hook", "> " + clean(s["hook"]), ""]
         if "outline" in s:
             lines += ["## Outline", *("- " + clean(point) for point in s["outline"]), ""]
-        lines += ["## Narration", "> " + clean(s["narration"]), "", "## Claims"]
+        lines += ["## Narration", "> " + clean(s["narration"]), ""]
+        if "shots" in s:
+            lines += ["## Shot list", *(f"{i}. {sh['type']}, {sh['duration_s']} s, {renderer(sh['type'])}: {clean(sh['template_id'])} "
+                                        + clean(json.dumps(sh["slots"], ensure_ascii=False)) for i, sh in enumerate(s["shots"], 1)), ""]
+        lines += ["## Claims"]
         for i, c in enumerate(s["claims"], 1):
             tag = f"; on screen: {clean(c['source_tag'])}" if "source_tag" in c else ""
             judged = f" {verdict_text(verdicts[i])}" if i in verdicts else ""
@@ -232,6 +241,8 @@ def advance(db, state, done, step, store, failed):
 def main():
     check_keywords(SCRIPT_SCHEMA)
     check_keywords(VERDICT_SCHEMA)
+    for t in TEMPLATES.values():
+        check_keywords(t["slots"])
     db = connect()
     for step in STEPS:
         advance(db, *step)

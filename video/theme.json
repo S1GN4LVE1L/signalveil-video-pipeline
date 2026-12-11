@@ -1,0 +1,12 @@
+{
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "background": "#0B0F14",
+  "text": "#E6EDF3",
+  "muted": "#8B98A5",
+  "accent": "#19E3C1",
+  "font": "Inter",
+  "mono": "JetBrains Mono",
+  "bumper_s": 1.5
+}

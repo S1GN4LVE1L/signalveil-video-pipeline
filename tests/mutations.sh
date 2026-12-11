@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 bad=0
 m() { bash tests/mutate.sh "$@" || bad=1; }
 T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh L=lib/svdb.py SC=bin/scripts.py ST=tests/scripts_test.sh V=bin/voice.py VT=tests/voice_test.sh A=lib/approved.py
+P=bin/shots.py PT=tests/shots_test.sh SL=lib/shotlist.py
 
 # --- #4 Opportunities
 m $I "(?<!sv-)\\bclaude" "\\bclaude" $I "gateway callers allowed"
@@ -231,5 +232,49 @@ m $SC 'for k in ("pillar", "format_hint") if k in rec]' 'for k in () if k in rec
 m $SC 'json.dumps([clean(w) for w in s[k]], ensure_ascii=False)' '", ".join(s[k])' $ST "people and terms can't plant a line"
 m $SC '"- " + clean(point)' '"- " + point' $ST "outline can't plant a line"
 m sql/009_hold.sql "UPDATE videos SET hold = (SELECT hold FROM scripts WHERE scripts.slug = videos.slug) WHERE state = 'flagged';" '' $ST "holds kept by the migration"
+
+# --- #8 Shots
+m $SL "if t is None or t[\"type\"] != s[\"type\"]:" "if t is None:" $ST "shots: a local type on a Higgsfield template is refused"
+m $SL 'slot_errs = schema_errors(t["slots"], s["slots"], f"Shot {i} slots")' 'slot_errs = []' $ST "shots: slot values checked against their template"
+m $SL 'get("claim", 0) > n_claims' 'get("claim", 0) > 99' $ST "shots: a stat card names one of the Script's Claims"
+m $SL 'for s in shots if s["type"] in ANIMATED) / runtime' 'for s in shots if s["type"] in HIGGSFIELD) / runtime' $ST "shots: a thumbnail plate is not Higgsfield runtime"
+m $SL 'if s["type"] != "thumbnail_plate")' 'if True)' $ST "shots: a thumbnail plate is not in the runtime"
+m $SL 'return "higgsfield" if shot_type in HIGGSFIELD else "local"' 'return "local"' $PT "shots: renderer from the Shot type"
+m $SC 'return errs + shot_errors(s["shots"], len(rec["claims"]))' 'return errs' $ST "shots: writer replies' Shot lists are checked"
+m $SC 'higgsfield_share(s["shots"])) > HF["max_share"]' 'higgsfield_share(s["shots"])) > 1' $ST "shots: over 20% Higgsfield is Held"
+m $P ' AND v.slug IN (SELECT slug FROM voiceovers)' '' $PT "shots: Stills only after the Voiceover"
+m $P '< HF["max_attempts"]:' '< HF["max_attempts"] + 1:' $PT "shots: at most 3 attempts"
+m $P 'return fall_back(db, slug, n, shot, f"{step} failed {tries} times")' 'return None' $PT "shots: a local card after the attempts"
+m $P '(("per-Short", short,' '(("per-Short", 0,' $PT "shots: per-Short cap"
+m $P '("daily", day,' '("daily", 0,' $PT "shots: daily cap"
+m $P '("monthly", month,' '("monthly", 0,' $PT "shots: monthly cap"
+m $P 'if capped[0] != "per-Short":' 'if True:' $PT "shots: the per-Short cap falls back, it never waits"
+m $P '    book(db, est)' '    pass' $PT "shots: credits reserved before the call"
+m $P '        book(db, credits - est)' '        pass' $PT "shots: the reply's credits corrected in the ledger"
+m $P ' and credits >= 0:' ':' $PT "shots: negative credits not booked"
+m $P 'if isinstance(job, str) and UUID.fullmatch(job) else None' 'if isinstance(job, str) else None' $PT "shots: job id must be a UUID"
+m $P 're.fullmatch(r"https://[^\s\"\\<>]+", url) and' '' $PT "shots: https result URLs only"
+m $P '(ip := public_ip(url))' '(ip := "93.184.215.14")' $PT "shots: SSRF guard on result URLs"
+m $P 'max_bytes=HF["max_bytes"], pin=ip' 'pin=ip' $PT "shots: result byte cap"
+m $P 'if step == "still" and stills else "producing"' 'if step == "still" else "producing"' $PT "shots: no Stills, straight to producing"
+m $P 'kinds = HIGGSFIELD if step == "still" else ANIMATED' 'kinds = HIGGSFIELD' $PT "shots: a thumbnail plate is never animated"
+m $P 'if not shots or (errs := shot_errors(' 'if not shots or not (errs := shot_errors(' $PT "shots: an unusable Shot list makes no call"
+m $P 'WHERE slug = ? AND message NOT LIKE ? AND resolved_at IS NULL",' 'WHERE 0 AND slug = ? AND message NOT LIKE ?",' $PT "shots: cap Attention resolved once it clears"
+m $P '(f"SHOTS-{slug}", f"%{FELL_BACK}%"))' '(f"SHOTS-{slug}", "x"))' $PT "shots: fallback Attention kept while produced"
+m $P 'NOT IN (SELECT slug FROM videos WHERE state IN {IN_PRODUCTION})' 'NOT IN (SELECT slug FROM videos)' $PT "shots: Attention resolved once out of production"
+m $P '            except Exception as e:  # one bad Video must not stop the others' '            except ZeroDivisionError as e:' $PT "shots: a bad Script doesn't stop the run"
+m $R '"stills_pending": "stills_approved", ' '' $PT "reconcile: the Founder approves Stills"
+m $R '("proposed", "judged", "stills_pending")' '("proposed", "judged")' $PT "reconcile: Stills wait in pending/"
+m $R " AND slug NOT GLOB 'SHOTS-*'" "" $PT "reconcile leaves Shots Attention to shots.py"
+m sql/010_shots.sql 'opp_id, hold FROM videos;' 'opp_id, NULL FROM videos;' $PT "migration keeps holds"
+m $A 'if r["state"] == "gate1_approved" and shot["type"] in HIGGSFIELD' 'if shot["type"] in HIGGSFIELD' $I "gate: Stills only while gate1_approved"
+m $A 'if (r["state"] == "stills_approved" and shot["type"] in ANIMATED' 'if (shot["type"] in ANIMATED' $I "gate: animation only after the Stills are approved"
+m $A "WHERE v.state IN ('gate1_approved', 'stills_approved')" "WHERE 1" $I "gate: Shots of Gate 1-approved Videos only"
+m $A 'and shot["type"] in ANIMATED and job' 'and job' $I "gate: a thumbnail plate is never animated"
+m $A 'text == worker_input("animation", shot, job["still_job"])' 'text.startswith("video ")' $I "gate: animation from the stored Still with config price"
+m $A 'text == worker_input("still", shot)' 'text.startswith("image ")' $I "gate: Still prompt and price rebuilt from config"
+m config/shots.json '"enum": ["teal", "amber"]' '"maxLength": 200' $I "Higgsfield slots are enum-only"
+m mcp/agents/production.tools 'mcp__higgsfield__jobs_wait' 'mcp__higgsfield__generate_video_batch' $I "production tools exactly the five"
+m mcp/agents/production.prompt 'prompt = line 2 exactly, "use_unlim": false;' 'prompt = line 2 exactly;' $I "production prompt pins use_unlim false"
 
 exit $bad

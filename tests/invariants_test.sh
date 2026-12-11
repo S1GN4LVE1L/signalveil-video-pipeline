@@ -116,6 +116,44 @@ sqlite3 "$t/state/opportunities.db" "INSERT INTO videos (slug, state) VALUES ('b
 printf 'voice SAz9YHcvj6GT2YYXdXww\nIt [laughs] leaked.\n' | run voice > /dev/null 2>&1 && fail "voice accepted [bracketed] words"
 printf '%s\n' "$n" | run voice > /dev/null 2>&1 && fail "voice accepted narration without its voice line"
 
+# --- #8 only production holds Higgsfield, with exactly its five tools, and its input is a Shot rebuilt from the DB (approved_shot)
+[ "$(ls mcp/agents/*.json | xargs grep -li higgsfield)" = mcp/agents/production.json ] || fail "Higgsfield held by other than production"
+[ "$(sort mcp/agents/production.tools | paste -sd,)" = mcp__higgsfield__estimate_image_cost,mcp__higgsfield__estimate_video_cost,mcp__higgsfield__generate_image,mcp__higgsfield__generate_video,mcp__higgsfield__jobs_wait ] \
+  || fail "production tools are not exactly the estimate, generate and jobs_wait tools"
+[ "$(grep -o '"use_unlim": false' mcp/agents/production.prompt | wc -l)" = 2 ] || fail "production prompt lacks use_unlim false (an unlim choice submits nothing headless)"
+# Higgsfield templates take enum slots only: no model-written free text reaches the tool-holding worker (ADR 0001, story 32)
+jq -e '[.templates[] | select(.type == "hook" or .type == "broll" or .type == "thumbnail_plate") | .slots.properties[] | has("enum")] | all and length > 0' \
+  config/shots.json > /dev/null || fail "a Higgsfield template slot is not enum-only"
+p='@SV-Set, @SV-Palette. Slow push-in on a terminal screen where green log lines turn amber one by one; a translucent veil ripples across the glass; tension, cinematic, 24fps, no text.'
+sqlite3 "$t/state/opportunities.db" "INSERT INTO videos (slug, state) VALUES ('s', 'gate1_approved'), ('sa', 'stills_approved'), ('sj', 'judged');
+  INSERT INTO scripts (slug, script) SELECT slug, json('{\"shots\":[{\"type\":\"hook\",\"duration_s\":4,\"template_id\":\"hook_veil\",\"slots\":{\"motion\":\"Slow push-in\"}},{\"type\":\"title_card\",\"duration_s\":4,\"template_id\":\"title_card\",\"slots\":{\"title\":\"x\"}},{\"type\":\"thumbnail_plate\",\"duration_s\":1,\"template_id\":\"thumbnail_visor\",\"slots\":{\"signal\":\"red\"}}]}') FROM videos WHERE slug IN ('s', 'sa', 'sj');
+  INSERT INTO shots (slug, n, renderer, still_job) VALUES ('sa', 1, 'higgsfield', '00000000-0000-4000-8000-000000000001'),
+    ('sa', 3, 'higgsfield', '00000000-0000-4000-8000-000000000003'), ('s', 1, 'higgsfield', '00000000-0000-4000-8000-000000000004')"
+printf 'image nano_banana_pro 9:16 2\n%s\n' "$p" | run production > /dev/null || fail "production refused an approved Still"
+grep -qx -- "$repo/mcp/agents/production.json" "$t/args" && grep -qx -- "$repo/mcp/agents/production.prompt" "$t/args" || fail "production ran without its config"
+printf 'video kling3_0_turbo 9:16 4 00000000-0000-4000-8000-000000000001 6\n%s\n' "$p" | run production > /dev/null || fail "production refused an approved animation"
+while IFS='|' read -r line1 why; do
+  printf '%s\n%s\n' "$line1" "${prompt:-$p}" | run production > /dev/null 2>&1 && fail "production accepted $why"
+  [ -e "$t/args" ] && fail "claude was started for $why"
+done <<EOF
+image nano_banana_pro 9:16 20|a higher max credits
+image some_model 9:16 2|another model
+video kling3_0_turbo 9:16 4 00000000-0000-4000-8000-000000000002 6|an animation from another Still
+video kling3_0_turbo 9:16 15 00000000-0000-4000-8000-000000000001 22.5|a longer animation than the Shot
+EOF
+prompt='@SV-Set, @SV-Palette. Slow push-in on a VS Code window showing the leaked token; no text.'
+printf 'image nano_banana_pro 9:16 2\n%s\n' "$prompt" | run production > /dev/null 2>&1 && fail "production accepted a prompt not filled from a template"
+# a thumbnail plate is never animated; no animation while the Stills wait (gate1_approved); no Still after Gate 1 is passed
+plate='Close-up of @the-Agent'"'"'s visor reflecting a red warning prompt, right two-thirds empty for text, high contrast, @SV-Palette.'
+printf 'video kling3_0_turbo 9:16 1 00000000-0000-4000-8000-000000000003 1.5\n%s\n' "$plate" | run production > /dev/null 2>&1 && fail "production animated a thumbnail plate"
+printf 'video kling3_0_turbo 9:16 4 00000000-0000-4000-8000-000000000004 6\n%s\n' "$p" | run production > /dev/null 2>&1 && fail "production animated a Still before its approval"
+sqlite3 "$t/state/opportunities.db" "UPDATE videos SET state = 'judged' WHERE slug = 's'"
+printf 'image nano_banana_pro 9:16 2\n%s\n' "$p" | run production > /dev/null 2>&1 && fail "production made a Still for a Video past its Stills or not past Gate 1"
+sqlite3 "$t/state/opportunities.db" "UPDATE videos SET state = 'stills_pending' WHERE slug = 'sa'"
+printf 'video kling3_0_turbo 9:16 4 00000000-0000-4000-8000-000000000001 6\n%s\n' "$p" | run production > /dev/null 2>&1 \
+  && fail "production animated a Still the Founder has not approved"
+[ -e "$t/args" ] && fail "claude was started for an unapproved Shot"
+
 # --- secrets: refuse group/other-readable credential files, naming them
 echo k > "$t/cfg/youtube-upload"; chmod 644 "$t/cfg/youtube-upload"
 out=$(run opportunities <<< x 2>&1) && fail "started with a 644 credential file"
