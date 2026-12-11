@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 bad=0
 m() { bash tests/mutate.sh "$@" || bad=1; }
 T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh L=lib/svdb.py SC=bin/scripts.py ST=tests/scripts_test.sh V=bin/voice.py VT=tests/voice_test.sh A=lib/approved.py
-P=bin/shots.py PT=tests/shots_test.sh SL=lib/shotlist.py
+P=bin/shots.py PT=tests/shots_test.sh SL=lib/shotlist.py K=bin/check.py KT=tests/check_test.sh
 
 # --- #4 Opportunities
 m $I "(?<!sv-)\\bclaude" "\\bclaude" $I "gateway callers allowed"
@@ -186,7 +186,7 @@ m $SC 'QUEUE / (row["folder"] or folder_for(row["state"]))' 'QUEUE / folder_for(
 m $SC 'QUEUE / (row["folder"] or folder_for(row["state"]))' 'QUEUE / (row["folder"] or "approved")' $ST "no folder yet: where its state belongs"
 m $SC '    rewrite_frontmatter(path, row)' '    pass' $ST "Script file frontmatter from the DB"
 m $R 'elif row["state"] == "flagged" and folder == "approved":' 'elif False:' $ST "Held Script sent back to the writer"
-m $R "SET state = 'approved', hold = NULL," "SET state = 'approved'," $ST "sent-back Script's hold cleared"
+m $R "hold = NULL, updated_at" "updated_at" $ST "sent-back Script's hold cleared"
 m $R '(row["state"] in APPROVE or row["state"] == "flagged") and folder == "rejected"' 'row["state"] in APPROVE and folder == "rejected"' $ST "Held Script rejected"
 m $R 'state = "Held" if row["state"] == "flagged" else row["state"]' 'state = row["state"]' $ST "refused move says Held"
 
@@ -283,4 +283,32 @@ m $P '        book(db, -est)' '        pass' $PT "shots: an over-cap quote frees
 m $P 'if job == OVER:' 'if False:' $PT "shots: an over-cap quote falls back at once"
 m $SL 'and s["duration_s"] < HF["video_min_s"]:' 'and False:' $ST "shots: hook and broll at least the model's minimum"
 m $P '    if not db.execute("UPDATE attention SET message = ? WHERE slug = ? AND message LIKE ? AND resolved_at IS NULL",' '    if not db.execute("UPDATE attention SET message = ? WHERE 0 AND slug = ? AND message LIKE ?",' $PT "shots: one open wait item per Video"
+# --- #9 caption checks
+m $K 'for tok in seg["tokens"] if tok["id"] < eot]' 'for tok in seg["tokens"]]' $KT "check: special tokens carry no p"
+m $K 'eot = 50257 if got["model"]["multilingual"] else 50256' 'eot = 50256' $KT "check: eot from the model kind"
+m $K 'min(ps) if ps else None' 'max(ps) if ps else None' $KT "check: a word's p is its least sure token"
+m $K 'if w["p"] < CFG["min_p"]]' 'if w["p"] <= CFG["min_p"]]' $KT "check: below min_p only"
+m $K 'if w["p"] < CFG["min_p"]]' 'if False]' $KT "check: low-confidence words Held"
+m $K 'people = script.get("people", [])' 'people = []' $KT "check: named people Held"
+m $K 'elif op == "insert":' 'elif False:' $KT "check: extra heard words named"
+m $K '"-ojf", "-ml", "1", "-sow",' '"-ojf",' $KT "check: whisper.cpp word segments"
+m $K 'if not (exe and WHISPER_MODEL.is_file()):' 'if not exe:' $KT "check: whisper.cpp needs its model"
+m $K 'if len(nxt.encode()) > 223:' 'if False:' $KT "check: prompt at most 223 bytes"
+m $K 'return words if ok else None' 'return words' $KT "check: unusable word list fails closed"
+m $K '    if words is None:
+        transcriber, words = "faster-whisper"' '    if False:
+        transcriber, words = "faster-whisper"' $KT "check: faster-whisper when whisper.cpp fails"
+m $K '        return
+    (folder / "words.json")' '        words = []
+    (folder / "words.json")' $KT "check: no transcriber, no checks passed"
+m $K '"flagged" if hold else "checked"' '"checked"' $KT "check: findings Hold the Video"
+m $K '        raw.unlink(missing_ok=True)' '        pass' $KT "check: whisper's raw JSON removed"
+m $K '    db.execute("UPDATE attention SET resolved_at = datetime('"'now'"') WHERE slug = ? AND resolved_at IS NULL", (f"CHECKS-{slug}",))' '    pass' $KT "check: Attention resolved once checked"
+m $K "NOT IN (SELECT slug FROM videos WHERE state = 'producing')" 'NOT IN (SELECT slug FROM videos)' $KT "check: Attention resolved once out of production"
+m $K '        except Exception as e:  # one bad Video must not stop the others; it stays before Gate 2' '        except ZeroDivisionError as e:' $KT "check: a bad Video doesn't stop the run"
+m $R "
+                           AND slug NOT GLOB 'CHECKS-*'" "" $KT "reconcile leaves checks Attention to check.py"
+m $R "CASE WHEN slug IN (SELECT slug FROM checks) THEN 'checked' ELSE 'approved' END" "'approved'" $KT "reconcile: a Held Voiceover accepted is checked"
+m $R "CASE WHEN slug IN (SELECT slug FROM checks) THEN 'checked' ELSE 'approved' END" "'checked'" $ST "reconcile: a Held Script still goes back"
+m $K '    if not db.execute("UPDATE attention SET message = ? WHERE slug = ? AND resolved_at IS NULL", (message, f"CHECKS-{slug}")).rowcount:' '    if not db.execute("UPDATE attention SET message = ? WHERE 0", (message,)).rowcount:' $KT "check: one open Attention item per Video, kept current"
 exit $bad
