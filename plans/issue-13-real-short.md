@@ -9,6 +9,7 @@ Starts only after #11 (Gate 2 and upload) and #12 (schedule) are merged. Runs on
 | # | Who | What |
 |---|---|---|
 | 0.1 | **Founder** | YouTube OAuth: Cloud project, YouTube Data API v3, consent screen **In production**, Desktop client JSON at `$SV_CONFIG_DIR/youtube-client.json` (mode 600), then `! bin/youtube-auth.py`. |
+| 0.1b | Claude (browser) | In the same Cloud project: an API key restricted to YouTube Data API v3, saved as `$SV_CONFIG_DIR/youtube-api` (mode 600). Without it scoring runs with no YouTube demand signal and the competitor watch fails. |
 | 0.2 | Claude | `bin/install-kokoro.sh`, `bin/install-whisper.sh`, `bin/install-faster-whisper.sh` (already run on this machine; re-run is a no-op). `npm ci` in `video/`. |
 | 0.3 | Claude | Read balances: vidIQ through the `balance` worker, Higgsfield through `mcp__higgsfield__balance`. Record both. Stop if vidIQ < 400 or Higgsfield < 150. |
 | 0.4 | Claude | Back up `opportunities.db` (`sqlite3 .backup`) before the first real stage. |
@@ -34,7 +35,7 @@ Starts only after #11 (Gate 2 and upload) and #12 (schedule) are merged. Runs on
 
 **Expected total:** vidIQ about 90 (60 scoring + 28 voice), Higgsfield about 18 (worst case about 50, hard cap 120). The Founder can unschedule the video in YouTube Studio any time before the publish time.
 
-**Founder steps:** 0.1 YouTube auth, 2 Pick, 4 Gate 1, 7 stills, 9 only if Held, 12 Gate 2.
+**Founder steps:** 2-step verification on s1gn4lve1l@gmail.com and channel phone verification (before 0.1), 0.1 YouTube auth, 2 Pick, 4 Gate 1, 7 stills, 9 only if Held, 12 Gate 2.
 
 ## Open checks to settle on this run
 
