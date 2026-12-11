@@ -117,6 +117,15 @@ grep -q "differs" <<< "$(hold names)" && fail "a matching Voiceover reported as 
 video person 'Ada Lovelace says hi.' '["Ada Lovelace"]' '[]'; say person; run
 [ "$(state person)" = flagged ] || fail "a named person alone not Held"
 video lowp 'MCP leaks.' '[]' '[]'; say lowp 0.5; run
+# a spoken number matches its digits either way round ("two point one" = 2.1); a different number still differs
+video nums 'Version 2.1 ships 24 fixes, not twenty five, for 1,000 users, 105 days.' '[]' '[]'
+mkdir -p "$SV_MEDIA_DIR/nums" "$SV_MEDIA_DIR/numdiff"
+printf '%s 0.95\n' Version two point one ships twenty-four fixes, not 25, for one thousand users, one hundred and five days. > "$SV_MEDIA_DIR/nums/narration.wav"
+video numdiff 'Version 2.1 ships.' '[]' '[]'
+printf '%s 0.95\n' Version two point two ships. > "$SV_MEDIA_DIR/numdiff/narration.wav"
+run
+[ "$(state nums)" = checked ] || fail "spoken numbers reported as differing: $(hold nums)"
+grep -qF "'2.1' heard as '2.2'" <<< "$(hold numdiff)" || fail "a different spoken number not Held: $(state numdiff) $(hold numdiff)"
 [ "$(state lowp)" = checked ] || fail "a word at exactly min_p Held: $(hold lowp)"
 
 # --- 4. without whisper.cpp, faster-whisper writes the same word list

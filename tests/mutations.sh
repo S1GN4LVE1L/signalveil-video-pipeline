@@ -342,4 +342,11 @@ m $R " AND slug NOT GLOB 'ASSEMBLY-*'" "" $XT "reconcile leaves assembly Attenti
 m $R "WHEN slug IN (SELECT slug FROM assemblies) THEN 'gate2_pending'" "WHEN 0 THEN 'gate2_pending'" $XT "reconcile: a Held render accepted goes to Gate 2"
 m $X 'if broken := [name for name, ok in results[:3:2] if not ok]:' 'if broken := []:' $XT "assemble: wrong size or codecs is broken, never Held"
 m $X '        final.unlink()' '        pass' $XT "assemble: a broken render leaves no final.mp4"
+# --- spoken numbers equal their digits
+m $K 'said, heard = (digits(norm(unsep(t)))' 'said, heard = (norm(unsep(t))' $KT "spoken numbers compared as digits"
+m $K 'cur % 100 == 0 or cur % 10 == 0 and cur % 100 >= 20 and SMALL[t] < 10' 'True' $KT "twenty four is one number, two point two is not 2.1"
+m $K 'tokens[i] == "point" and' 'False and' $KT "point makes a decimal"
+m $K 'total, cur = (total, cur * 100) if t == "hundred" else (total + cur * SCALE[t], 0)' 'pass' $KT "hundred and thousand scale a number"
+m $K 'pass  # "one hundred and five"' 'break' $KT "hundred and five is one number"
+m $K 'r"(?<=\d),(?=\d{3}\b)", ""' 'r"x^", ""' $KT "1,000 is one number"
 exit $bad

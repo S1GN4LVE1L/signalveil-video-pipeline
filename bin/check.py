@@ -112,8 +112,48 @@ def norm(text):
     return re.findall(r"[a-z0-9]+(?:['.][a-z0-9]+)*", text.lower())
 
 
+SMALL = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                    "fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+SMALL |= {w: 10 * i for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
+SCALE = {"hundred": 100, "thousand": 1000, "million": 10 ** 6}
+
+
+def digits(tokens):
+    """Spoken numbers as digits ("two point one" -> "2.1", "twenty four" -> "24"), so a Voiceover heard either way
+    matches its Script. shortcut: cardinals and decimals only (no ordinals, "a hundred", or "two oh"); widen when a
+    real Voiceover is Held over one."""
+    out, i = [], 0
+    while i < len(tokens):
+        if tokens[i] not in SMALL:
+            out.append(tokens[i])
+            i += 1
+            continue
+        total = cur = 0
+        while i < len(tokens):
+            t = tokens[i]
+            if t in SMALL and (cur % 100 == 0 or cur % 10 == 0 and cur % 100 >= 20 and SMALL[t] < 10):
+                cur += SMALL[t]
+            elif t == "and" and cur and cur % 100 == 0 and i + 1 < len(tokens) and tokens[i + 1] in SMALL:
+                pass  # "one hundred and five"
+            elif t in SCALE and (cur or total):
+                total, cur = (total, cur * 100) if t == "hundred" else (total + cur * SCALE[t], 0)
+            else:
+                break
+            i += 1
+        num = str(total + cur)
+        if i + 1 < len(tokens) and tokens[i] == "point" and SMALL.get(tokens[i + 1], 10) < 10:
+            i += 1
+            num += "."
+            while i < len(tokens) and SMALL.get(tokens[i], 10) < 10:
+                num += str(SMALL[tokens[i]])
+                i += 1
+        out.append(num)
+    return out
+
+
 def differences(narration, words):
-    said, heard = norm(narration), norm(" ".join(w["word"] for w in words))
+    unsep = lambda text: re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)  # 1,000 -> 1000
+    said, heard = (digits(norm(unsep(t))) for t in (narration, " ".join(w["word"] for w in words)))
     out = []
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, said, heard, autojunk=False).get_opcodes():
         a, b = " ".join(said[i1:i2]), " ".join(heard[j1:j2])
