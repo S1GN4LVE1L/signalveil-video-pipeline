@@ -16,13 +16,12 @@ Env: see lib/svdb.py; SV_CONFIG_DIR (credential files, holds youtube-api); SV_SC
 import datetime, hashlib, json, math, os, pathlib, re, subprocess, sys, urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
-from svdb import QUEUE, REPO, SHORT, STATE, TODAY, connect, fetch, vidiq_balance, worker, write_note_section
+from svdb import (PRIMARY_HOSTS, QUEUE, REPO, SHORT, STATE, TODAY, canonical, check_keywords, clean, connect, domain, fetch,
+                  schema_errors, vidiq_balance, worker, write_note_section)
 
 CFG = json.loads(pathlib.Path(os.environ.get("SV_SCORING") or REPO / "config/scoring.json").read_text())
 SCHEMA = json.loads((REPO / "schemas/opportunity.schema.json").read_text())
 CONFIG_DIR = pathlib.Path(os.environ.get("SV_CONFIG_DIR") or pathlib.Path.home() / ".config/signalveil")
-# shortcut: a fixed list stands in for "the vendor's own site"; extend when release claims from other hosts show up
-PRIMARY_HOSTS = ("github.com", "gitlab.com", "pypi.org", "npmjs.com", "huggingface.co", "arxiv.org")
 
 
 def log(msg):
@@ -31,76 +30,6 @@ def log(msg):
 
 def day_offset(days):
     return (datetime.date.fromisoformat(TODAY) + datetime.timedelta(days=days)).isoformat()
-
-
-def canonical(url):
-    """Lower-case scheme and host, no www., no utm_* parameters, fragment or trailing slash; None if unparseable."""
-    try:
-        u = urllib.parse.urlsplit(url.strip())
-        host = (u.hostname or "").removeprefix("www.") + (f":{u.port}" if u.port else "")
-    except ValueError:  # bad port or bracketed host: one hostile URL must not end the day's run
-        return None
-    query = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=True) if not k.lower().startswith("utm_")])
-    return urllib.parse.urlunsplit((u.scheme.lower(), host, u.path.rstrip("/"), query, ""))
-
-
-def clean(text):
-    """Model text on one line, unable to open a wikilink or end a note section."""
-    return re.sub(r"\s+", " ", str(text)).replace("<!--", "").replace("[[", "[").replace("]]", "]").strip()
-
-
-# --- schema: the subset of JSON Schema the Doc's schema uses; anything else is refused so nothing goes unchecked
-KEYWORDS = {"$schema", "type", "additionalProperties", "required", "properties", "items", "minItems", "maxItems",
-            "maxLength", "enum", "minimum", "maximum", "pattern", "format"}
-TYPES = {"object": dict, "array": list, "string": str, "boolean": bool}
-
-
-def check_keywords(s):
-    unknown = set(s) - KEYWORDS
-    if unknown or s.get("format", "uri") != "uri":
-        sys.exit(f"opportunities: schema uses keywords this validator does not check: {sorted(unknown) or s['format']}")
-    for sub in [*s.get("properties", {}).values(), *([s["items"]] if "items" in s else [])]:
-        check_keywords(sub)
-
-
-def schema_errors(s, v, path="record"):
-    t = s.get("type")
-    if t == "integer":
-        ok = isinstance(v, int) and not isinstance(v, bool)
-    else:
-        ok = t is None or isinstance(v, TYPES[t])
-    if not ok:
-        return [f"{path} is not a {t}"]
-    out = []
-    if "enum" in s and (isinstance(v, bool) or v not in s["enum"]):
-        out.append(f"{path} is not one of {s['enum']}")
-    if isinstance(v, str):
-        if len(v) > s.get("maxLength", math.inf):
-            out.append(f"{path} is longer than {s['maxLength']}")
-        # JSON Schema patterns are unanchored searches; a final $ must not accept a trailing newline as Python's does
-        if "pattern" in s and not re.search(re.sub(r"(?<!\\)\$$", r"\\Z", s["pattern"]), v):
-            out.append(f"{path} does not match {s['pattern']}")
-        if s.get("format") == "uri":
-            u = canonical(v) and urllib.parse.urlsplit(v)
-            if not (u and u.scheme and u.netloc) or re.search(r"[\s\x00-\x1f\"<>]", v):
-                out.append(f"{path} is not a URI")
-    if isinstance(v, int) and not isinstance(v, bool):
-        if v < s.get("minimum", -math.inf) or v > s.get("maximum", math.inf):
-            out.append(f"{path} is outside {s.get('minimum')}..{s.get('maximum')}")
-    if isinstance(v, list):
-        if not s.get("minItems", 0) <= len(v) <= s.get("maxItems", math.inf):
-            out.append(f"{path} has {len(v)} items")
-        for i, x in enumerate(v):
-            out += schema_errors(s.get("items", {}), x, f"{path}/{i}")
-    if isinstance(v, dict):
-        out += [f"{path} lacks {k}" for k in s.get("required", []) if k not in v]
-        props = s.get("properties", {})
-        if s.get("additionalProperties") is False:
-            out += [f"{path} has additional property {k!r}" for k in v if k not in props]
-        for k, sub in props.items():
-            if k in v:
-                out += schema_errors(sub, v[k], f"{k}" if path == "record" else f"{path}/{k}")
-    return out
 
 
 def record_errors(rec, entries):
@@ -423,11 +352,6 @@ def vidiq(db):
 
 
 # --- 4. score (Doc §B.8)
-def domain(url):
-    host = urllib.parse.urlsplit(url).hostname or ""
-    return ".".join(host.split(".")[-2:])  # shortcut: last two labels; wrong for co.uk-style suffixes
-
-
 def breakdown(db, row):
     """(total, parts) of the Doc §B.8 formula for an on-Beat row, from its stored demand signals; writes nothing."""
     w, full = CFG["weights"], CFG["log_full_at"]

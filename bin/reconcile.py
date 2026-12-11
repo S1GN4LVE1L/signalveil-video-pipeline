@@ -4,8 +4,8 @@
 1. A file outside the folder the DB last put it in was moved by the Founder: a move to approved/ or
    rejected/ (optional `reason:` line) from a state waiting on the Founder is applied; any other move
    opens an Attention item and the file stays where it is.
-   A Script Held by bin/scripts.py (flagged, with a hold) keeps its Attention item open until the Founder moves it:
-   to rejected/ rejects it, to approved/ sends it back to the Script writer (state approved, hold cleared).
+   A Held Video (flagged, with why in videos.hold) keeps that Attention item open until the Founder moves it:
+   to rejected/ rejects it, to approved/ sends it back (state approved, hold cleared).
 2. Every other file is moved to the folder its state maps to, and its frontmatter `state`,
    `rejection_reason` and `updated` are rewritten from the DB.
 3. The `## Attention` section at the top of the daily note lists open problems and items waiting on the Founder.
@@ -78,9 +78,8 @@ def reconcile_item(db, slug, paths, new):
     if folder != home:  # moved by the Founder
         if row["state"] in APPROVE and folder == "approved":
             db.execute("UPDATE videos SET state = ?, updated_at = datetime('now') WHERE slug = ?", (APPROVE[row["state"]], slug))
-        elif row["state"] == "flagged" and folder == "approved":  # a Held Script sent back to the Script writer
-            db.execute("UPDATE videos SET state = 'approved', updated_at = datetime('now') WHERE slug = ?", (slug,))
-            db.execute("UPDATE scripts SET hold = NULL, updated_at = datetime('now') WHERE slug = ?", (slug,))
+        elif row["state"] == "flagged" and folder == "approved":  # a Held Video sent back
+            db.execute("UPDATE videos SET state = 'approved', hold = NULL, updated_at = datetime('now') WHERE slug = ?", (slug,))
         elif (row["state"] in APPROVE or row["state"] == "flagged") and folder == "rejected":
             db.execute("UPDATE videos SET state = 'rejected', rejection_reason = ?, updated_at = datetime('now') WHERE slug = ?",
                        (rejection_reason(path.read_text()), slug))
@@ -95,9 +94,7 @@ def reconcile_item(db, slug, paths, new):
     if target != path:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(path, target)
-    # a Script held by scripts.py stays in Attention while flagged
-    held = db.execute("SELECT hold FROM scripts WHERE slug = ? AND hold IS NOT NULL", (slug,)).fetchone()
-    return attention(db, slug, held["hold"], new) if held and row["state"] == "flagged" else None
+    return attention(db, slug, row["hold"], new) if row["state"] == "flagged" and row["hold"] else None  # Held: in Attention
 
 
 def rejection_reason(text):
