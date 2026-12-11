@@ -385,8 +385,12 @@ m $D 'db.execute("UPDATE uploads SET video_id = ? WHERE slug = ?", (vid, slug))'
 m $D 'if row["thumbnail"]:' 'if False:' $DT "distribute: thumbnail set"
 m $D '    resolve(db, slug)
     log(f"{slug}: on YouTube' '    log(f"{slug}: on YouTube' $DT "distribute: Attention resolved once scheduled"
-m $D "AND substr(slug, 8) NOT IN (SELECT slug FROM videos WHERE state = 'gate2_approved')" "AND 0" $DT "distribute: Attention resolved once not waiting to be sent"
+m $D "AND slug != 'UPLOAD-auth' AND substr(slug, 8) NOT IN (SELECT slug FROM videos WHERE state = 'gate2_approved')" "AND slug != 'UPLOAD-auth' AND 0" $DT "distribute: Attention resolved once not waiting to be sent"
 m $D 'if not db.execute("UPDATE attention SET message = ? WHERE slug = ? AND resolved_at IS NULL", (message, f"UPLOAD-{slug}")).rowcount:' 'if True:' $DT "distribute: one open Attention item per Video, kept current"
+m $D " AND slug != 'UPLOAD-auth'" "" $DT "distribute: the token's item stays open while the token is refused"
+m $D '        attention(db, "auth", f"no Video is sent to YouTube: {clean(str(e))[:250]}")' '        attention(db, "a", f"no Video is sent to YouTube: {clean(str(e))[:250]}")' $DT "distribute: one UPLOAD-auth item for the token"
+m $D '    resolve(db, "auth")' '    pass' $DT "distribute: UPLOAD-auth resolved once the token works"
+m $D 'error = json.loads(body).get("error")' 'error = None' $DT "distribute: invalid_grant named"
 m $Y 'SCOPE = "https://www.googleapis.com/auth/youtube.upload"' 'SCOPE = "https://www.googleapis.com/auth/youtube"' $DT "youtube-auth: youtube.upload scope only"
 m $Y 'ok = q.get("state") == state and "code" in q' 'ok = "code" in q' $DT "youtube-auth: redirect state checked"
 m $Y '    os.fchmod(fd, 0o600)' '    pass' $DT "youtube-auth: token file made mode 600"

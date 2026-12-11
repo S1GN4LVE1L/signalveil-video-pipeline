@@ -12,6 +12,8 @@ must be mode 600 or nothing is sent.
   bytes YouTube has, a 5xx or network error is tried next run, and anything else Holds the Video: a session that ended
   without an id can't be told from one whose id was lost, so only the Founder's approval at Gate 2 starts a new one.
 - Its Packaging is checked again before any byte is sent: a publish time passed (YouTube would publish at once) Holds it.
+- No usable token (missing, not mode 600, refused: invalid_grant when revoked, or after 7 days while the consent screen
+  is in Testing): one UPLOAD-auth Attention item, kept current, saying to run bin/youtube-auth.py; no Video is sent or Held.
 - Other failures: one UPLOAD-<slug> Attention item, kept current; tried again next run.
 Env: see lib/svdb.py; SV_CONFIG_DIR, SV_OAUTH_BASE (default https://oauth2.googleapis.com), SV_YOUTUBE_BASE (default
 https://www.googleapis.com).
@@ -81,7 +83,12 @@ def access_token(cred):
                                    "refresh_token": cred["refresh_token"], "grant_type": "refresh_token"}).encode()
     status, _, body = request("POST", f"{OAUTH}/token", form, [("Content-Type", "application/x-www-form-urlencoded")])
     if status != 200:
-        raise RuntimeError(f"the YouTube token was refused (HTTP {status}); run bin/youtube-auth.py again")
+        try:
+            error = json.loads(body).get("error")
+        except ValueError:
+            error = None
+        raise RuntimeError(f"Google refused the YouTube token (HTTP {status}{f', {error}' if error else ''}); run bin/youtube-auth.py "
+                           "again (a consent screen left in Testing expires it after 7 days: publish it)")
     return json.loads(body)["access_token"]
 
 
@@ -163,7 +170,7 @@ def send(db, row, auth):
 def main():
     db = connect()
     db.execute("""UPDATE attention SET resolved_at = datetime('now') WHERE slug GLOB 'UPLOAD-*' AND resolved_at IS NULL
-                  AND substr(slug, 8) NOT IN (SELECT slug FROM videos WHERE state = 'gate2_approved')""")
+                  AND slug != 'UPLOAD-auth' AND substr(slug, 8) NOT IN (SELECT slug FROM videos WHERE state = 'gate2_approved')""")
     rows = db.execute("""SELECT v.slug, p.title, p.thumbnail, p.publish_at, a.file, s.script, u.session_uri, u.video_id
                          FROM videos v JOIN packaging p USING (slug) JOIN assemblies a USING (slug) JOIN scripts s USING (slug)
                          LEFT JOIN uploads u USING (slug) WHERE v.state = 'gate2_approved' AND v.kind = 'short' ORDER BY v.slug""").fetchall()
@@ -174,10 +181,10 @@ def main():
         if why:
             raise RuntimeError(why)
         auth = ("Authorization", f"Bearer {access_token(cred)}")
-    except Exception as e:
-        for row in rows:
-            attention(db, row["slug"], f"not sent to YouTube: {clean(str(e))[:200]}")
+    except Exception as e:  # one item for the token, not one per Video; nothing is sent or Held
+        attention(db, "auth", f"no Video is sent to YouTube: {clean(str(e))[:250]}")
         sys.exit(f"distribute: {e}")
+    resolve(db, "auth")
     for row in rows:
         try:
             send(db, row, auth)

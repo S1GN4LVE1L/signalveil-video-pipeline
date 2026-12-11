@@ -131,12 +131,20 @@ chmod 640 "$SV_CONFIG_DIR/youtube-upload"
 distribute && fail "distribute.py ran with a group-readable token"
 [ ! -s "$log" ] || fail "a request was made with a group-readable token: $(cat "$log")"
 [ "$(state a)" = gate2_approved ] || fail "state changed with no token"
-grep -qF "mode 600" <<< "$(att a)" || fail "refused token not in Attention: $(att a)"
+grep -qF "mode 600" <<< "$(att auth)" || fail "refused token not in Attention: $(att auth)"
+[ -z "$(att a)$(att c)" ] || fail "token problem raised per Video"
+chmod 600 "$SV_CONFIG_DIR/youtube-upload"
+# a refresh refused with invalid_grant (revoked, or a Testing consent screen after 7 days): one item, kept current, no upload
+touch "$t/srv/revoked"; distribute && fail "distribute.py ran with a revoked token"
+[ "$(sql "SELECT count(*) FROM attention WHERE slug = 'UPLOAD-auth' AND resolved_at IS NULL")" = 1 ] && grep -qF "invalid_grant" <<< "$(att auth)" \
+  && grep -qF "bin/youtube-auth.py" <<< "$(att auth)" || fail "invalid_grant not one UPLOAD-auth item naming youtube-auth.py: $(att auth)"
+[ "$(jq -c 'select(.path != "/token")' "$log" | wc -l)" = 0 ] || fail "a YouTube request was made with a refused token"
+[ "$(state a)$(state c)" = gate2_approvedgate2_approved ] || fail "a refused token Held or moved a Video"
+reconcile; [ -n "$(att auth)" ] || fail "reconcile resolved UPLOAD-auth"
 # an item of a Video no longer waiting to be sent is resolved
-sql "UPDATE videos SET state = 'rejected' WHERE slug = 'c'"; distribute || true
+sql "INSERT INTO attention (slug, message) VALUES ('UPLOAD-c', 'x'); UPDATE videos SET state = 'rejected' WHERE slug = 'c'"; distribute || true
 [ -z "$(att c)" ] || fail "Attention of a rejected Video left open: $(att c)"
 sql "UPDATE videos SET state = 'gate2_approved' WHERE slug = 'c'"
-chmod 600 "$SV_CONFIG_DIR/youtube-upload"
 
 # --- 4. one session per approved Video: private, publishAt, not for kids, synthetic media, sources and AI line; then
 # its thumbnail; scheduled, file in published/
@@ -160,6 +168,7 @@ jq -e --arg id "$id" 'select(.path == "/upload/youtube/v3/thumbnails/set" and .q
   || fail "thumbnail not set on $id"
 [ "$(state a)" = scheduled ] && [ "$(state c)" = scheduled ] || fail "not scheduled: $(state a) $(state c)"
 [ -z "$(att a)" ] || fail "Attention not resolved once scheduled: $(att a)"
+[ -z "$(att auth)" ] || fail "UPLOAD-auth not resolved once the token works"
 reconcile; [ -f "$q/published/a.md" ] || fail "scheduled file not in published/"
 # a re-run, even with the Video set back to gate2_approved, sends nothing twice
 n=$(wc -l < "$log"); distribute; [ "$(wc -l < "$log")" = "$n" ] || fail "a re-run made requests"

@@ -2,7 +2,7 @@
 """Fake Google OAuth and YouTube upload endpoint for distribute_test.sh. Usage: fake_youtube.py <dir>.
 Listens on 127.0.0.1 (port written to <dir>/port). Every request is logged as one JSON line to <dir>/http.log.
 Switch files in <dir>, each used once: interrupt (the next upload keeps 1000 bytes and answers 503), expire (the next status
-query answers 404), busy (the next status query answers 503), elsewhere (the next session's Location names host localhost), slow (the next session answer waits 1 s).
+query answers 404), busy (the next status query answers 503), elsewhere (the next session's Location names host localhost), slow (the next session answer waits 1 s), revoked (the next token refresh answers 400 invalid_grant).
 Bytes received per session: <dir>/received-<n>."""
 import http.server, json, pathlib, sys, threading, time, urllib.parse
 
@@ -49,6 +49,8 @@ class H(http.server.BaseHTTPRequestHandler):
             form = dict(urllib.parse.parse_qsl(body.decode()))
             if form.get("client_id") != "cid" or form.get("client_secret") != "csecret":
                 return self.reply(401)
+            if form.get("grant_type") == "refresh_token" and take("revoked"):
+                return self.reply(400, b'{"error": "invalid_grant", "error_description": "Token has been expired or revoked."}')
             if form.get("grant_type") == "refresh_token" and form.get("refresh_token") == "rt":
                 return self.reply(200, b'{"access_token": "at", "expires_in": 3599}')
             if form.get("grant_type") == "authorization_code" and form.get("code") == "good":
