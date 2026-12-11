@@ -38,7 +38,7 @@ fi
 # --- A forced stage failure retries once, then writes Attention and calls notify-send
 # a tree with the real stage.sh, advance.sh, lib and sql next to fake steps; exit.<step> holds a step's exit code
 w=$t/tree; mkdir -p "$w/bin"; cp -r "$repo/lib" "$repo/sql" "$w/"; cp "$repo/bin/stage.sh" "$repo/bin/advance.sh" "$w/bin/"
-for s in reconcile scripts voice shots check assemble gate2; do
+for s in reconcile scripts voice shots check assemble gate2 distribute; do
   printf '#!/bin/sh\necho %s >> "%s/ran"\nexit $(cat "%s/exit.%s" 2>/dev/null || echo 0)\n' "$s" "$t" "$t" "$s" > "$w/bin/$s.py"
   chmod +x "$w/bin/$s.py"
 done
@@ -66,12 +66,10 @@ echo 1 > "$t/exit.shots"; "$w/bin/stage.sh" shots.py 2> /dev/null || true
 "$repo/bin/reconcile.py" 2> "$t/err" || { cat "$t/err"; fail "reconcile failed"; }
 [ "$(sql "SELECT count(*) FROM attention WHERE slug = 'STAGE-shots' AND resolved_at IS NULL")" = 1 ] || fail "reconcile resolved a STAGE- item"
 grep -q 'STAGE-shots' "$VAULT/Feeds/$SV_TODAY.md" || fail "STAGE- item not in the daily note's Attention"
-# advance: every step in order, a failing one doesn't stop the rest, a missing one is skipped
+# advance: every step in order, a failing one doesn't stop the rest
 echo 1 > "$t/exit.voice"; : > "$t/ran"
 "$w/bin/advance.sh" 2> "$t/err" && fail "advance exited 0 with a failing step"
-[ "$(tr '\n' ' ' < "$t/ran")" = "reconcile scripts voice voice shots shots check assemble gate2 " ] || fail "advance order or retries wrong: $(cat "$t/ran")"
-[ "$(sql "SELECT count(*) FROM attention WHERE slug = 'STAGE-distribute'")" = 0 ] || fail "a missing step raised Attention"
-grep -q 'distribute.py.*skipped' "$t/err" || fail "missing step not logged"
+[ "$(tr '\n' ' ' < "$t/ran")" = "reconcile scripts voice voice shots shots check assemble gate2 distribute " ] || fail "advance order or retries wrong: $(cat "$t/ran")"
 # a run while one holds the lock does nothing
 : > "$t/ran"; n=$(sql "SELECT count(*) FROM stage_runs")
 flock "$SV_STATE_DIR/advance.lock" "$w/bin/advance.sh" 2> /dev/null || fail "overlapping advance exited non-zero"
@@ -80,9 +78,6 @@ flock "$SV_STATE_DIR/advance.lock" "$w/bin/advance.sh" 2> /dev/null || fail "ove
 # --- Nightly: a backup file appears nightly and only 14 are kept
 b=$SV_MEDIA_DIR/backups
 python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import svdb; svdb.connect()' "$repo/lib"
-# #11's packaging table (sql/013_distribution.sql there); a no-op once that migration is on this branch
-sql "CREATE TABLE IF NOT EXISTS packaging (slug TEXT PRIMARY KEY REFERENCES videos(slug), title TEXT NOT NULL,
-     thumbnail TEXT NOT NULL, publish_at TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')))"
 sql "INSERT INTO videos (slug, state) VALUES ('kept-in-backup-aaaaaa', 'proposed')"
 mkdir -p "$b"; echo keep > "$b/notes.txt"
 for d in $(seq -w 1 16); do SV_TODAY=2026-05-$d "$repo/bin/nightly.py" 2> "$t/err" || { cat "$t/err"; fail "nightly failed"; }; done

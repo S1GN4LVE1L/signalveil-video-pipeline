@@ -4,8 +4,8 @@ Issue: GitHub #12. Plan: grill decisions (Failures, Timing, Retention, nightly b
 
 ## Decisions
 - **`bin/stage.sh <command in bin/>`** runs one step: on a non-zero exit it tries once more; failing again, it opens one `STAGE-<name>` Attention item (kept current, resolved on the next success) and runs `$SV_NOTIFY` (default `notify-send`) when the item is new, as reconcile does. It exits non-zero then, so the service shows failed.
-- **`sql/013_stage_runs.sql`**: `stage_runs(id, stage, try, started_at, ended_at, exit_code)`, one row per try (#13 reads the timings). 013 is the next number on main; #11 adds `013_distribution.sql`, so one of them is renumbered at merge.
-- **`bin/advance.sh`**: reconcile → scripts → voice → shots → check → assemble → gate2 → distribute, each through `stage.sh`; one failing does not stop the later ones; a step not in `bin/` yet (gate2.py, distribute.py before #11) is skipped with a log line. `flock -n` on `$SV_STATE_DIR/advance.lock`: a run while one is going does nothing.
+- **`sql/014_stage_runs.sql`**: `stage_runs(id, stage, try, started_at, ended_at, exit_code)`, one row per try (#13 reads the timings). 014: after #11's `013_distribution.sql`.
+- **`bin/advance.sh`**: reconcile → scripts → voice → shots → check → assemble → gate2 → distribute, each through `stage.sh`; one failing does not stop the later ones. `flock -n` on `$SV_STATE_DIR/advance.lock`: a run while one is going does nothing.
 - **reconcile** leaves `STAGE-*` items to stage.sh (else it resolves them and the next failure notifies again).
 - **`bin/nightly.py`** (through `stage.sh`):
   - Backup: SQLite's backup API to `$SV_MEDIA_DIR/backups/opportunities-<SV_TODAY>.db` (temp name, then renamed); after it, only the 14 newest `opportunities-YYYY-MM-DD.db` are kept. Slugs end in `-<6 hex>`, so `backups` is never a Video's folder.
@@ -20,7 +20,7 @@ Issue: GitHub #12. Plan: grill decisions (Failures, Timing, Retention, nightly b
 
 ## Tests (`tests/schedule_test.sh`, one block per acceptance criterion)
 - Timers installed and listed: `--list` names the three timers and their schedules; install into a temp `XDG_CONFIG_HOME` with a fake `systemctl` on PATH: units written with the repo path, the three timers enabled, list-timers run; `systemd-analyze --user verify` on them (skipped with a message when systemd-analyze is missing).
-- Forced failure: a fake step failing twice runs twice (2 `stage_runs` rows), opens one Attention item, notifies once; failing again notifies no more; a success resolves it. reconcile leaves the item open. advance: a failing middle step doesn't stop later ones; a missing step is skipped; with the lock held nothing runs.
+- Forced failure: a fake step failing twice runs twice (2 `stage_runs` rows), opens one Attention item, notifies once; failing again notifies no more; a success resolves it. reconcile leaves the item open. advance: a failing middle step doesn't stop later ones; with the lock held nothing runs.
 - Backup: 16 nights give 14 files, the newest; a stray file in `backups/` stays; a backup holds the DB's rows.
 - Retention: expired work files and MP4 go; exactly 7 / 90 days, a future publish time, a `gate2_approved` Video and a Video without a folder are untouched.
 
