@@ -216,6 +216,7 @@ shot_lists=("$(with_shots '{"type":"code","duration_s":4,"template_id":"hook_vei
   "$(with_shots '{"type":"diagram","duration_s":4,"template_id":"diagram","renderer":"higgsfield","slots":{"nodes":["a","b"]}},'"$title")"
   "$(with_shots '{"type":"broll","duration_s":4,"template_id":"broll_data","slots":{"color":"a VS Code window with the leaked token"}},'"$title")"
   "$(with_shots '{"type":"stat_card","duration_s":4,"template_id":"stat_card","slots":{"claim":3}},'"$title")"
+  "$(with_shots '{"type":"hook","duration_s":2,"template_id":"hook_veil","slots":{"motion":"Slow push-in"}},'"$title")"
   '{"hook":"h","narration":"n","outline":["a","b"],"people":[],"terms":[],"claims":['"$both_claims"']}')
 for s in '{"hook":"h","narration":"n",'"$more"',"claims":['"$both_claims"',{"claim":3,"source_url":"https://sec.example.com/mcp-leak"}]}' \
          '{"hook":"h","narration":"n",'"$more"',"claims":['"$both_claims"',{"claim":1,"source_url":"https://evil.example/x"}]}' \

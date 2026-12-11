@@ -26,6 +26,8 @@ def shot_errors(shots, n_claims):
             continue
         slot_errs = schema_errors(t["slots"], s["slots"], f"Shot {i} slots")
         errs += slot_errs
+        if s["type"] in ANIMATED and s["duration_s"] < HF["video_min_s"]:  # Higgsfield would clamp it up and charge more
+            errs.append(f"Shot {i}: a {s['type']} lasts at least {HF['video_min_s']} s")
         if not slot_errs and s["slots"].get("claim", 0) > n_claims:
             errs.append(f"Shot {i}: Claim {s['slots']['claim']} is not one of the Script's")
     return errs

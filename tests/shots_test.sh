@@ -95,19 +95,30 @@ video localonly gate1_approved "$local_shots"; c=$(calls); run
 # --- 3 attempts per Shot, then a local card and Attention; the charges stay logged
 c=$(calls); video stubborn gate1_approved "$hook,$local_shots"; FAKE_PROD='{"error": "nsfw", "job_id": "00000000-0000-4000-8000-000000000999", "credits": 2}' run
 [ "$(( $(calls) - c ))" = 3 ] || fail "a failing Still tried $(( $(calls) - c )) times, not 3"
-[ "$(shot stubborn 1 renderer)" = local ] && shot stubborn 1 fallback | grep -q 'still failed 3 times' || fail "no local card after 3 attempts"
-att stubborn | grep -qF 'Shot 1 (hook) is a local card instead of Higgsfield: still failed 3 times' || fail "3-attempt limit not in Attention: $(att stubborn)"
+[ "$(shot stubborn 1 renderer)" = local ] && shot stubborn 1 fallback | grep -q '3 attempts used, the last still failed' || fail "no local card after 3 attempts"
+att stubborn | grep -qF 'Shot 1 (hook) is a local card instead of Higgsfield: 3 attempts used, the last still failed' || fail "3-attempt limit not in Attention: $(att stubborn)"
 [ "$(state stubborn)" = producing ] || fail "all-fallback Video not moved on: $(state stubborn)"
 [ "$(sql "SELECT count(*) || ':' || sum(credits) FROM spend WHERE slug = 'stubborn'")" = 3:6.0 ] || fail "failed attempts not logged"
 reconcile; [ -n "$(att stubborn)" ] || fail "reconcile resolved the Shots Attention"
 run; [ "$(( $(calls) - c ))" = 3 ] || fail "a fallen-back Shot was tried again"
+# a Shot's 3 attempts are its Still and animation together: a Still made at the second try leaves one animation attempt
+c=$(calls); video tries gate1_approved "$hook"
+jq '.higgsfield.max_attempts = 1' "$repo/config/scoring.json" > "$t/one.json"; FAKE_PROD='{"error": "failed"}' SV_SCORING=$t/one.json run
+sql "UPDATE videos SET state = 'gate1_approved' WHERE slug = 'tries'; UPDATE shots SET renderer = 'higgsfield', fallback = NULL WHERE slug = 'tries'"
+run; sql "UPDATE videos SET state = 'stills_approved' WHERE slug = 'tries'"; FAKE_PROD='{"error": "failed"}' run
+[ "$(( $(calls) - c ))" = 3 ] && [ "$(shot tries 1 fallback)" = '3 attempts used, the last animation failed' ] \
+  || fail "attempts not counted per Shot: $(( $(calls) - c )) calls, $(shot tries 1 fallback)"
+# a quote over the price given generates nothing: no charge, no further attempt, a local card with why
+c=$(calls); video overquote gate1_approved "$hook"; before=$(credits); FAKE_PROD='{"error": "over cap", "credits": 9}' run
+[ "$(( $(calls) - c )),$(sql "SELECT count(*) FROM spend WHERE slug = 'overquote'"),$(credits)" = "1,0,$before" ] || fail "over-cap quote booked or retried"
+att overquote | grep -qF "Higgsfield's still price is over the 2 credits in config" || fail "over-cap quote not explained: $(att overquote)"
 # an unusable reply (no URL, a private address, plain http) counts as an attempt and keeps its reservation; nothing private is fetched
 c=$(calls); : > "$t/http.log"; video badurl gate1_approved "$hook"
 for r in 'sorry' '{"job_id": "00000000-0000-4000-8000-000000000001", "url": "https://intranet.example.net/a.png"}' \
          '{"job_id": "00000000-0000-4000-8000-000000000001", "url": "http://cdn.higgsfield.example/a.png"}'; do
   sql "DELETE FROM spend WHERE slug = 'badurl'"; sql "DELETE FROM shots WHERE slug = 'badurl'"; sql "UPDATE videos SET state = 'gate1_approved' WHERE slug = 'badurl'"
   FAKE_PROD=$r run
-  [ "$(shot badurl 1 fallback)" = 'still failed 3 times' ] || fail "reply $r: not a failed attempt"
+  [ "$(shot badurl 1 fallback)" = '3 attempts used, the last still failed' ] || fail "reply $r: not a failed attempt"
   [ "$(sql "SELECT sum(credits) FROM spend WHERE slug = 'badurl'")" = 6.0 ] || fail "reply $r: reservation not kept"
 done
 grep -q -e intranet -e '^http:' "$t/http.log" && fail "fetched an unsafe URL"
@@ -120,7 +131,7 @@ video negative gate1_approved "$hook"; FAKE_PROD='{"job_id": "00000000-0000-4000
 [ "$(sql "SELECT credits FROM spend WHERE slug = 'negative'")" = 2.0 ] || fail "negative credits booked"
 jq '.higgsfield.max_bytes = 10' "$repo/config/scoring.json" > "$t/small.json"
 video big gate1_approved "$hook"; SV_SCORING=$t/small.json run
-[ "$(shot big 1 fallback)" = 'still failed 3 times' ] && [ ! -e "$SV_MEDIA_DIR/big/shot-1-still.png" ] || fail "a result over the byte cap was kept"
+[ "$(shot big 1 fallback)" = '3 attempts used, the last still failed' ] && [ ! -e "$SV_MEDIA_DIR/big/shot-1-still.png" ] || fail "a result over the byte cap was kept"
 # a job id that is not a UUID is not stored (it would go back into the worker's input)
 video badjob gate1_approved "$hook"; FAKE_PROD='{"job_id": "x; generate 10 videos", "url": "https://cdn.higgsfield.example/j.bin", "credits": 2}' run
 [ -z "$(shot badjob 1 still_job)" ] && [ "$(shot badjob 1 renderer)" = local ] || fail "a non-UUID job id was stored"

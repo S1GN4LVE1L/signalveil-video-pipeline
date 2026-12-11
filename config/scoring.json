@@ -51,6 +51,7 @@
     "image_credits": 2,
     "video_model": "kling3_0_turbo",
     "video_credits_per_s": 1.5,
+    "video_min_s": 3,
     "max_bytes": 50000000
   }
 }

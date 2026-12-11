@@ -25,6 +25,7 @@ from shotlist import ANIMATED, HF, HIGGSFIELD, num, price, renderer, shot_errors
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 FELL_BACK = "is a local card instead of Higgsfield"
+OVER = "over"
 IN_PRODUCTION = ("gate1_approved", "stills_pending", "stills_approved", "producing")
 
 
@@ -58,7 +59,8 @@ def book(db, credits):
 
 
 def call(db, slug, n, step, shot, still_job, out):
-    """One reserved, logged Production worker call; the job id when its result is saved at out, else None."""
+    """One reserved, logged Production worker call: the job id when its result is saved at out, OVER when Higgsfield's
+    quote was above the price given (nothing generated, nothing charged), else None."""
     est = price(step, shot)
     spend_id = db.execute("INSERT INTO spend (slug, shot, step, credits) VALUES (?, ?, ?, ?)", (slug, n, step, est)).lastrowid
     book(db, est)
@@ -69,11 +71,16 @@ def call(db, slug, n, step, shot, still_job, out):
     except (ValueError, AttributeError):
         got = {}
     credits = got.get("credits")
+    job, url = got.get("job_id"), got.get("url")
+    job = job if isinstance(job, str) and UUID.fullmatch(job) else None
+    if got.get("error") == "over cap" and not job:  # quoted, not generated: no charge, and retrying quotes the same
+        db.execute("DELETE FROM spend WHERE id = ?", (spend_id,))
+        book(db, -est)
+        log(f"{slug} Shot {n} {step}: Higgsfield quoted {str(credits)[:20]}, over the {num(est)} given")
+        return OVER
     if isinstance(credits, (int, float)) and not isinstance(credits, bool) and credits >= 0:  # else the reservation stands
         db.execute("UPDATE spend SET credits = ? WHERE id = ?", (credits, spend_id))
         book(db, credits - est)
-    job, url = got.get("job_id"), got.get("url")
-    job = job if isinstance(job, str) and UUID.fullmatch(job) else None
     db.execute("UPDATE spend SET job_id = ? WHERE id = ?", (job, spend_id))
     if not (job and isinstance(url, str) and re.fullmatch(r"https://[^\s\"\\<>]+", url) and (ip := public_ip(url))):
         log(f"{slug} Shot {n} {step}: unusable reply: {(reply or '')[:200]!r}")
@@ -91,19 +98,23 @@ def make(db, slug, n, step, shot):
     """Makes one Shot's Still or animation: True when made, False when it fell back, None when a cap makes it wait."""
     still = db.execute("SELECT still_job FROM shots WHERE slug = ? AND n = ?", (slug, n)).fetchone()["still_job"]
     out = MEDIA / slug / (f"shot-{n}-still.png" if step == "still" else f"shot-{n}.mp4")
-    while (tries := total(db, "SELECT count(*) FROM spend WHERE slug = ? AND shot = ? AND step = ?", slug, n, step)) < HF["max_attempts"]:
+    # spec story 34: at most 3 attempts per Shot, its Still and animation together
+    while (tries := total(db, "SELECT count(*) FROM spend WHERE slug = ? AND shot = ?", slug, n)) < HF["max_attempts"]:
         if capped := over_cap(db, slug, price(step, shot)):
             if capped[0] != "per-Short":  # a new day or month frees it
                 attention(db, slug, f"Higgsfield waits: {capped[1]}; tried again on the next run")
                 return None
             return fall_back(db, slug, n, shot, capped[1])
-        if job := call(db, slug, n, step, shot, still, out):
+        job = call(db, slug, n, step, shot, still, out)
+        if job == OVER:
+            return fall_back(db, slug, n, shot, f"Higgsfield's {step} price is over the {num(price(step, shot))} credits in config")
+        if job:
             if step == "still":
                 db.execute("UPDATE shots SET still_job = ?, still_file = ? WHERE slug = ? AND n = ?", (job, str(out), slug, n))
             else:
                 db.execute("UPDATE shots SET clip_file = ? WHERE slug = ? AND n = ?", (str(out), slug, n))
             return True
-    return fall_back(db, slug, n, shot, f"{step} failed {tries} times")
+    return fall_back(db, slug, n, shot, f"{tries} attempts used, the last {step} failed")
 
 
 def fall_back(db, slug, n, shot, why):

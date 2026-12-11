@@ -245,7 +245,7 @@ m $SC 'return errs + shot_errors(s["shots"], len(rec["claims"]))' 'return errs' 
 m $SC 'higgsfield_share(s["shots"])) > HF["max_share"]' 'higgsfield_share(s["shots"])) > 1' $ST "shots: over 20% Higgsfield is Held"
 m $P ' AND v.slug IN (SELECT slug FROM voiceovers)' '' $PT "shots: Stills only after the Voiceover"
 m $P '< HF["max_attempts"]:' '< HF["max_attempts"] + 1:' $PT "shots: at most 3 attempts"
-m $P 'return fall_back(db, slug, n, shot, f"{step} failed {tries} times")' 'return None' $PT "shots: a local card after the attempts"
+m $P 'return fall_back(db, slug, n, shot, f"{tries} attempts used, the last {step} failed")' 'return None' $PT "shots: a local card after the attempts"
 m $P '(("per-Short", short,' '(("per-Short", 0,' $PT "shots: per-Short cap"
 m $P '("daily", day,' '("daily", 0,' $PT "shots: daily cap"
 m $P '("monthly", month,' '("monthly", 0,' $PT "shots: monthly cap"
@@ -277,4 +277,9 @@ m config/shots.json '"enum": ["teal", "amber"]' '"maxLength": 200' $I "Higgsfiel
 m mcp/agents/production.tools 'mcp__higgsfield__jobs_wait' 'mcp__higgsfield__generate_video_batch' $I "production tools exactly the five"
 m mcp/agents/production.prompt 'prompt = line 2 exactly, "use_unlim": false;' 'prompt = line 2 exactly;' $I "production prompt pins use_unlim false"
 
+m $P 'WHERE slug = ? AND shot = ?", slug, n))' 'WHERE slug = ? AND shot = ? AND step = ?", slug, n, step))' $PT "shots: 3 attempts per Shot, not per step"
+m $P '        db.execute("DELETE FROM spend WHERE id = ?", (spend_id,))' '        pass' $PT "shots: an over-cap quote is no spend"
+m $P '        book(db, -est)' '        pass' $PT "shots: an over-cap quote frees its reservation"
+m $P 'if job == OVER:' 'if False:' $PT "shots: an over-cap quote falls back at once"
+m $SL 'and s["duration_s"] < HF["video_min_s"]:' 'and False:' $ST "shots: hook and broll at least the model's minimum"
 exit $bad
