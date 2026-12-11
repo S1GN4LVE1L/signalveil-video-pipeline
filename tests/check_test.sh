@@ -108,19 +108,19 @@ grep -qF "approved/ to confirm these words and names as heard, or to rejected/" 
 
 # --- 3. low-confidence words and the Script's people are Held for the Founder
 video names 'Ada Lovelace says the MCP server leaks tokens.' '["Ada Lovelace"]' '["MCP"]'; say names
-sed -i 's/^MCP 0.95$/MCP 0.3/' "$SV_MEDIA_DIR/names/narration.wav"
+sed -i 's/^MCP 0.95$/MCP 0.1/' "$SV_MEDIA_DIR/names/narration.wav"
 run
 [ "$(state names)" = flagged ] || fail "low-p word and a person not Held: $(state names)"
-grep -qF "MCP (0.3)" <<< "$(hold names)" || fail "hold does not name the low-confidence word: $(hold names)"
+grep -qF "MCP (0.1)" <<< "$(hold names)" || fail "hold does not name the low-confidence word: $(hold names)"
 grep -qF "Ada Lovelace" <<< "$(hold names)" || fail "hold does not name the person: $(hold names)"
 grep -q "differs" <<< "$(hold names)" && fail "a matching Voiceover reported as differing: $(hold names)"
 video person 'Ada Lovelace says hi.' '["Ada Lovelace"]' '[]'; say person; run
 [ "$(state person)" = flagged ] || fail "a named person alone not Held"
-video lowp 'MCP leaks.' '[]' '[]'; say lowp 0.5; run
+video lowp 'MCP leaks.' '[]' '[]'; say lowp 0.15; run
 # a spoken number matches its digits either way round ("two point one" = 2.1); a different number still differs
-video nums 'Version 2.1 ships 24 fixes, not twenty five, for 1,000 users, 105 days, error 4 0 4.' '[]' '[]'
+video nums 'Version 2.1 ships 24 fixes, not twenty five, for 1,000 users, 105 days, error 4 0 4, build 3.5.' '[]' '[]'
 mkdir -p "$SV_MEDIA_DIR/nums" "$SV_MEDIA_DIR/numdiff"
-printf '%s 0.95\n' Version two point one ships twenty-four fixes, not 25, for one thousand users, one hundred and five days, error four zero four. > "$SV_MEDIA_DIR/nums/narration.wav"
+printf '%s 0.95\n' Version two point one ships twenty-four fixes, not 25, for one thousand users, one hundred and five days, error four zero four, build 3 .5. > "$SV_MEDIA_DIR/nums/narration.wav"  # faster-whisper splits 3.5 as '3' '.5'
 video numdiff 'Version 2.1 ships.' '[]' '[]'
 printf '%s 0.95\n' Version two point two ships. > "$SV_MEDIA_DIR/numdiff/narration.wav"
 run

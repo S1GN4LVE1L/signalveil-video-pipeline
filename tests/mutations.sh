@@ -350,4 +350,5 @@ m $K 'tokens[i] == "point" and' 'False and' $KT "point makes a decimal"
 m $K 'total, cur = (total, cur * 100) if t == "hundred" else (total + cur * SCALE[t], 0)' 'pass' $KT "hundred and thousand scale a number"
 m $K 'pass  # "one hundred and five"' 'break' $KT "hundred and five is one number"
 m $K 'r"(?<=\d),(?=\d{3}\b)", ""' 'r"x^", ""' $KT "1,000 is one number"
+m $K 're.sub(r"(?<=\d) (?=\.\d)", "", ' '(' $KT "a decimal split into two words is one number"
 exit $bad

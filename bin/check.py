@@ -16,7 +16,7 @@ from svdb import MEDIA, REPO, clean, connect
 
 CFG = json.loads(pathlib.Path(os.environ.get("SV_SCORING") or REPO / "config/scoring.json").read_text())["checks"]
 HOME = pathlib.Path.home() / ".local/share/signalveil"
-WHISPER = os.environ.get("SV_WHISPER") or "whisper-cli"
+WHISPER = os.environ.get("SV_WHISPER") or str(HOME / "whisper/build/bin/whisper-cli")
 WHISPER_MODEL = pathlib.Path(os.environ.get("SV_WHISPER_MODEL") or HOME / "whisper/ggml-large-v3-turbo-q5_0.bin")
 FW = os.environ.get("SV_FASTER_WHISPER") or str(HOME / "faster-whisper/bin/python")
 FW_MODEL = os.environ.get("SV_FW_MODEL") or "large-v3-turbo"
@@ -154,7 +154,7 @@ def digits(tokens):
 
 
 def differences(narration, words):
-    unsep = lambda text: re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)  # 1,000 -> 1000
+    unsep = lambda text: re.sub(r"(?<=\d) (?=\.\d)", "", re.sub(r"(?<=\d),(?=\d{3}\b)", "", text))  # 1,000 -> 1000; "2 .1" -> 2.1
     said, heard = (digits(norm(unsep(t))) for t in (narration, " ".join(w["word"] for w in words)))
     out = []
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, said, heard, autojunk=False).get_opcodes():
