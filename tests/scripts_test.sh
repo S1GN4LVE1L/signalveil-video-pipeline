@@ -5,6 +5,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
 export CLAUDE=$t/bin/claude VAULT=$t/vault SV_STATE_DIR=$t/state SV_CONFIG_DIR=$t/cfg SV_TODAY=2026-03-09 SV_NOTIFY=$t/notify PATH=$t/bin:$PATH
+export SV_RESOLVE='*=93.184.215.14 intranet.example.net=10.0.0.5'  # DNS for fixture hosts
 mkdir -p "$t/bin" "$VAULT/Feeds" "$VAULT/VideoQueue/approved"; mkdir -m 700 "$SV_CONFIG_DIR"
 printf '#!/bin/sh\necho "$2" >> "%s/notified"\n' "$t" > "$t/notify"; chmod +x "$t/notify"
 q=$VAULT/VideoQueue note=$VAULT/Feeds/2026-03-09.md
@@ -22,10 +23,13 @@ mv "$t/in" "$t/\$w.\$n"; printf '%s\n' "\$@" > "$t/\$w-args.\$n"
 h=\$(printenv HOOK_\$w); [ -z "\$h" ] || sh -c "\$h"
 cat "\$r"; exit \${FAKE_EXIT:-0}
 EOF
-# fake curl: reads its -K config from stdin, logs the URL, serves the fixture pages; anything else fails
+# fake curl: reads its -K config from stdin, logs the URL, serves the fixture pages; anything else fails, and so does
+# a fetch not pinned (resolve line) to the address the SSRF guard checked
 cat > "$t/bin/curl" <<EOF
 #!/bin/sh
-url=\$(sed -n 's/^url = "\(.*\)"\$/\1/p'); echo "\$url" >> "$t/http.log"
+cfg=\$(cat); url=\$(printf '%s\n' "\$cfg" | sed -n 's/^url = "\(.*\)"\$/\1/p'); echo "\$url" >> "$t/http.log"
+host=\${url#https://}; host=\${host%%/*}
+printf '%s\n' "\$cfg" | grep -qx "resolve = \"\$host:443:93.184.215.14\"" || exit 7
 case "\$url" in
   https://sec.example.com/mcp-leak) cat "$t/page-sec.html" ;;
   https://bin.example.net/x) printf '\377\376x' ;;
@@ -200,6 +204,16 @@ for u in 'file:///etc/passwd' 'http://plain.example.net/x' 'https://q.example.ne
   [ "$(state url-$i)" = flagged ] || fail "source $u did not hold the Script"
   hold "url-$i" | grep -q 'is not a plain https link' || fail "source $u: hold unexplained: $(hold url-$i)"
   [ -s "$t/http.log" ] && fail "source $u: fetched $(cat "$t/http.log")"
+  [ "$(calls judge)" = "$jc" ] || fail "source $u: judged anyway"
+done
+
+# SSRF guard: a source on a non-public address (by DNS or literal) or another port is not fetched
+for u in 'https://intranet.example.net/x' 'https://127.0.0.1/x' 'https://[::ffff:169.254.169.254]/x' 'https://news.example.net:8443/x'; do
+  i=$(( ${i:-0} + 1 )); : > "$t/http.log"; picked "url-$i" "$(swap "$rec" "$u")"; reply script.json "$(swap "$good_script" "$u")"
+  run
+  [ "$(state url-$i)" = flagged ] || fail "source $u did not hold the Script"
+  hold "url-$i" | grep -q 'is not on a public address on port 443' || fail "source $u: hold unexplained: $(hold url-$i)"
+  grep -qxF "$u" "$t/http.log" && fail "source $u: fetched"
   [ "$(calls judge)" = "$jc" ] || fail "source $u: judged anyway"
 done
 

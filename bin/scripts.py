@@ -6,8 +6,8 @@
    and source URLs; it is retried once. Then the Video is `scripted`.
    The writer must cite every Claim of the Opportunity.
 2. judge: plain rule checks first (cited sources are https links on at least 2 independent domains; a release Opportunity
-   cites a primary source), then plain code fetches only the URLs the Script cites (byte-capped download, text capped), and
-   the tool-less `bin/sv-claude judge` pass gives one verdict per Claim with a quote from its source, and lists any statement
+   cites a primary source), then plain code fetches only the URLs the Script cites (public addresses on port 443, pinned;
+   byte-capped download, text capped), and the tool-less `bin/sv-claude judge` pass gives one verdict per Claim with a quote from its source, and lists any statement
    of the hook or narration that no Claim backs (schemas/verdicts.schema.json; quotes and statements must be found verbatim).
    An unusable reply is retried once. All supported, nothing unbacked: `judged`, waiting at Gate 1. Anything else: `flagged`
    (Held, GLOSSARY), with why in scripts.hold, which reconcile shows in Attention.
@@ -18,7 +18,7 @@ import html, json, pathlib, re, subprocess, sys
 sys.dont_write_bytecode = True  # importing bin/opportunities.py must leave no __pycache__ in bin/
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from svdb import QUEUE, REPO, connect, fetch
+from svdb import QUEUE, REPO, connect, fetch, public_ip
 from opportunities import PRIMARY_HOSTS, check_keywords, clean, domain, schema_errors
 from reconcile import folder_for, rewrite_frontmatter
 
@@ -131,7 +131,9 @@ def judge(s, rec):
         return None, hold
     sources = {}
     for url in dict.fromkeys(c["source_url"] for c in s["claims"]):
-        body = fetch(url, max_bytes=SOURCE_BYTES)
+        if not (ip := public_ip(url)):
+            return None, f"{HELD}source {url} is not on a public address on port 443"
+        body = fetch(url, max_bytes=SOURCE_BYTES, pin=ip)
         if body is None:
             return None, f"{HELD}could not fetch {url}"
         sources[url] = page_text(body)
