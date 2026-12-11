@@ -85,6 +85,10 @@ _Avoid_: Highlight, excerpt
 One visual segment of a Video, rendered locally or by Higgsfield.
 _Avoid_: Scene, B-roll (as the general term)
 
+**Still**:
+The first frame of a Higgsfield Shot, shown to the Founder in the Video's file and approved before it is animated; a thumbnail plate stays a Still.
+_Avoid_: Hero frame, keyframe
+
 **Voiceover**:
 The narration audio of a Video, read word for word from its Gate 1-approved Script by vidIQ in one fixed voice, or by Kokoro when vidIQ fails or hits its cap.
 _Avoid_: Narration (that is the Script's text), voice track, TTS

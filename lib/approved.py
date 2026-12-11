@@ -3,7 +3,10 @@
 A charset rule can't stop plain-word injection in prose, so the input must be text the Founder has approved.
 Usage: approved.py <rule> < input. Exit 0: the rule holds; 1: it doesn't; 2: unknown rule. Fails closed on any error.
 
-gate1_narration: exactly two lines, "voice <the configured vidIQ voice>" and the narration of a Video in state gate1_approved, word for word."""
+gate1_narration: exactly two lines, "voice <the configured vidIQ voice>" and the narration of a Video in state gate1_approved, word for word.
+approved_shot: the Production worker's input for a Higgsfield Shot of a Gate 1-approved Script, rebuilt here from the DB
+(lib/shotlist.py worker_input): its Still while the Video is gate1_approved, its animation from the stored Still job id
+once the Stills are approved (stills_approved). Model, price and prompt come from config, never from the caller."""
 import json, os, pathlib, sys
 
 sys.dont_write_bytecode = True
@@ -23,7 +26,23 @@ def gate1_narration(text):
     return any(json.loads(r["script"]).get("narration") == lines[1] for r in rows)
 
 
-RULES = {"gate1_narration": gate1_narration}
+def approved_shot(text):
+    from shotlist import ANIMATED, HIGGSFIELD, worker_input
+    from svdb import connect
+    db = connect()
+    rows = db.execute("SELECT v.slug, v.state, s.script FROM scripts s JOIN videos v USING (slug) WHERE s.script IS NOT NULL").fetchall()
+    for r in rows:
+        for n, shot in enumerate(json.loads(r["script"]).get("shots", []), 1):
+            if r["state"] == "gate1_approved" and shot["type"] in HIGGSFIELD and text == worker_input("still", shot):
+                return True
+            job = db.execute("SELECT still_job FROM shots WHERE slug = ? AND n = ?", (r["slug"], n)).fetchone()
+            if (r["state"] == "stills_approved" and shot["type"] in ANIMATED and job and job["still_job"]
+                    and text == worker_input("animation", shot, job["still_job"])):
+                return True
+    return False
+
+
+RULES = {"gate1_narration": gate1_narration, "approved_shot": approved_shot}
 
 if __name__ == "__main__":
     rule = RULES.get(sys.argv[1] if len(sys.argv) > 1 else "")
