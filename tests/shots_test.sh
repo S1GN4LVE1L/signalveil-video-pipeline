@@ -84,7 +84,8 @@ run
 [ "$(calls)" = 3 ] || fail "expected one animation (the hook, not the thumbnail plate), got $(( $(calls) - 2 ))"
 printf 'video kling3_0_turbo 9:16 4 %s 6\n%s\n' "$(job 1)" "$hook_prompt" | cmp -s - "$t/prod.3" || fail "animation input wrong: $(cat "$t/prod.3")"
 [ "$(state ok)" = producing ] && [ "$(shot ok 1 clip_file)" = "$SV_MEDIA_DIR/ok/shot-1.mp4" ] || fail "animation not stored: $(state ok)"
-[ -z "$(shot ok 5 clip_file)" ] || fail "thumbnail plate animated"
+[ -z "$(shot ok 5 clip_file)$(shot ok 5 fallback)" ] && [ "$(sql "SELECT count(*) FROM spend WHERE step = 'animation'")" = 1 ] \
+  || fail "thumbnail plate animated, or tried"
 run; [ "$(calls)" = 3 ] || fail "a produced Video was animated again"
 
 # --- a Video with only local Shots needs no Higgsfield call

@@ -30,8 +30,7 @@ def approved_shot(text):
     from shotlist import ANIMATED, HIGGSFIELD, worker_input
     from svdb import connect
     db = connect()
-    rows = db.execute("""SELECT v.slug, v.state, s.script FROM scripts s JOIN videos v USING (slug)
-                         WHERE v.state IN ('gate1_approved', 'stills_approved') AND s.script IS NOT NULL""").fetchall()
+    rows = db.execute("SELECT v.slug, v.state, s.script FROM scripts s JOIN videos v USING (slug) WHERE s.script IS NOT NULL").fetchall()
     for r in rows:
         for n, shot in enumerate(json.loads(r["script"]).get("shots", []), 1):
             if r["state"] == "gate1_approved" and shot["type"] in HIGGSFIELD and text == worker_input("still", shot):

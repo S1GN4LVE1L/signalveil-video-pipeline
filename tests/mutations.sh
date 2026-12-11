@@ -269,7 +269,6 @@ m $R " AND slug NOT GLOB 'SHOTS-*'" "" $PT "reconcile leaves Shots Attention to 
 m sql/010_shots.sql 'opp_id, hold FROM videos;' 'opp_id, NULL FROM videos;' $PT "migration keeps holds"
 m $A 'if r["state"] == "gate1_approved" and shot["type"] in HIGGSFIELD' 'if shot["type"] in HIGGSFIELD' $I "gate: Stills only while gate1_approved"
 m $A 'if (r["state"] == "stills_approved" and shot["type"] in ANIMATED' 'if (shot["type"] in ANIMATED' $I "gate: animation only after the Stills are approved"
-m $A "WHERE v.state IN ('gate1_approved', 'stills_approved')" "WHERE 1" $I "gate: Shots of Gate 1-approved Videos only"
 m $A 'and shot["type"] in ANIMATED and job' 'and job' $I "gate: a thumbnail plate is never animated"
 m $A 'text == worker_input("animation", shot, job["still_job"])' 'text.startswith("video ")' $I "gate: animation from the stored Still with config price"
 m $A 'text == worker_input("still", shot)' 'text.startswith("image ")' $I "gate: Still prompt and price rebuilt from config"
