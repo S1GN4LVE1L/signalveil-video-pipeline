@@ -321,7 +321,7 @@ m $X '        elif op == "replace":' '        elif False:' $XT "assemble: a word
 m $X 'if norm(piece) or not shown:' 'if True:' $XT "assemble: punctuation joins the word before"
 m $X 'PAGE = 3' 'PAGE = 6' $XT "assemble: caption pages of up to 3 words"
 m $X '.replace("{", "\\{")' '' $XT "assemble: braces shown in ffmpeg captions"
-m $X 'return s.replace("\\", "\\\u2060")' 'return s' $XT "assemble: backslashes shown in ffmpeg captions"
+m $X 'return s.replace("\\", "\\' 'return s.replace("\\\\", "\\' $XT "assemble: backslashes shown in ffmpeg captions"
 m $X '"-ar", 48000, "-ac", 2, pub / "narration.wav"' 'pub / "narration.wav"' $XT "assemble: Voiceover normalised to 48 kHz"
 m $X 'scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},' '' $XT "assemble: Shot normalised to the theme size"
 m $X '"-i", clips[s["props"]["src"]], "-an",' '"-i", clips[s["props"]["src"]],' $XT "assemble: Shot normalised silent"
