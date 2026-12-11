@@ -8,19 +8,24 @@
    to rejected/ rejects it, to approved/ sends a Held Script back (state approved), accepts a Voiceover Held by the
    caption checks (state checked) or takes a render Held by the assembly checks to Gate 2 as it is (state gate2_pending);
    either way the hold is cleared.
+   Gate 2 (ADR 0002): a gate2_pending Video moved to approved/, or one Held at Gate 2 (it has a packaging row), has its
+   frontmatter `title`, `thumbnail` and `publish_at` read, its only edits ever read. Checked, they replace its Packaging
+   (gate2_approved); a bad one Holds it with why, nothing fixed.
 2. Every other file is moved to the folder its state maps to, and its frontmatter `state`,
    `rejection_reason` and `updated` are rewritten from the DB.
 3. The `## Attention` section at the top of the daily note lists open problems and items waiting on the Founder.
 Env: VAULT, SV_STATE_DIR (holds opportunities.db), SV_TODAY (YYYY-MM-DD), SV_NOTIFY (command run with the message of each new Attention item).
 """
-import os, pathlib, re, shutil, subprocess, sys
+import datetime, json, os, pathlib, re, shutil, subprocess, sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
-from svdb import QUEUE, TODAY, connect, write_note_section
+from svdb import MEDIA, QUEUE, TODAY, connect, write_note_section
 
 FOLDERS = ("pending", "approved", "rejected", "ready", "flagged", "published")
 # state waiting on the Founder -> state after approval
 APPROVE = {"proposed": "approved", "judged": "gate1_approved", "stills_pending": "stills_approved", "gate2_pending": "gate2_approved"}
+PACKAGING = ("title", "thumbnail", "publish_at")  # the frontmatter keys the Founder may edit at Gate 2
+GATE2_HELD = "Held at Gate 2: "
 
 
 def folder_for(state):
@@ -78,7 +83,10 @@ def reconcile_item(db, slug, paths, new):
     path, folder = paths[0], paths[0].parent.name
     home = row["folder"] or folder_for(row["state"])  # not placed yet: the writer put it where its state belongs
     if folder != home:  # moved by the Founder
-        if row["state"] in APPROVE and folder == "approved":
+        if folder == "approved" and (row["state"] == "gate2_pending" or row["state"] == "flagged"
+                                     and db.execute("SELECT 1 FROM packaging WHERE slug = ?", (slug,)).fetchone()):
+            gate2(db, slug, path.read_text())
+        elif row["state"] in APPROVE and folder == "approved":
             db.execute("UPDATE videos SET state = ?, updated_at = datetime('now') WHERE slug = ?", (APPROVE[row["state"]], slug))
         elif row["state"] == "flagged" and folder == "approved":  # a Held Script sent back; a Held Voiceover or render accepted
             db.execute("""UPDATE videos SET state = CASE WHEN slug IN (SELECT slug FROM assemblies) THEN 'gate2_pending'
@@ -99,6 +107,71 @@ def reconcile_item(db, slug, paths, new):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(path, target)
     return attention(db, slug, row["hold"], new) if row["state"] == "flagged" and row["hold"] else None  # Held: in Attention
+
+
+def frontmatter_value(text, key):
+    """A top-level frontmatter value as the Founder wrote it: "JSON-quoted", 'YAML-quoted' or bare; None if absent."""
+    m = re.match(r"---\n(.*?)\n---\n", text, re.S)
+    lines = re.findall(rf"^{key}:[ \t]*(.*?)[ \t]*$", m.group(1), re.M) if m else []
+    if not lines:
+        return None
+    v = lines[-1]
+    if len(v) > 1 and v[0] == v[-1] == '"':
+        try:
+            return json.loads(v)
+        except ValueError:
+            return v
+    return v[1:-1].replace("''", "'") if len(v) > 1 and v[0] == v[-1] == "'" else v
+
+
+def title_errors(title):
+    if title is None or not 1 <= len(title) <= 100 or re.search(r"[<>]", title) or not title.strip():
+        return ["title must be 1 to 100 characters with no < or >"]
+    return []
+
+
+def packaging_errors(slug, title, thumbnail, publish_at):
+    """What is wrong with a Video's Packaging, in the Founder's words: YouTube's title rules, one of the Video's own
+    images within thumbnails.set's limits (none lets YouTube pick a frame), a local time still to come."""
+    errs = title_errors(title)
+    if thumbnail:  # empty or missing: YouTube picks a frame
+        folder = (MEDIA / slug).resolve()
+        f = (folder / thumbnail).resolve()
+        if not (f.is_relative_to(folder) and f.suffix.lower() in (".jpg", ".jpeg", ".png") and f.is_file()
+                and f.stat().st_size <= 2 * 1024 * 1024):
+            errs.append(f"thumbnail must be a JPEG or PNG of at most 2 MB in {folder}")
+    when = publish_time(publish_at)
+    if when is None or when <= datetime.datetime.now() + datetime.timedelta(minutes=10):  # time left to send it
+        errs.append("publish_at must be a time to come, written YYYY-MM-DD HH:MM (local time)")
+    return errs
+
+
+def publish_time(value):
+    """publish_at as a local datetime, or None if it is not YYYY-MM-DD HH:MM (a T and seconds are allowed)."""
+    if not value or not re.fullmatch(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?", value):
+        return None
+    try:
+        return datetime.datetime.fromisoformat(value.replace(" ", "T"))
+    except ValueError:
+        return None
+
+
+def gate2(db, slug, text):
+    """Gate 2 passed: the Founder's Packaging, checked, replaces the draft; a session that ended with no video id is
+    dropped, so distribute.py starts one anew (it never does so itself). A bad key Holds it with why."""
+    title, thumbnail, publish_at = (frontmatter_value(text, k) for k in PACKAGING)
+    if db.execute("SELECT 1 FROM packaging WHERE slug = ?", (slug,)).fetchone():
+        errs = packaging_errors(slug, title, thumbnail, publish_at)
+    else:
+        errs = ["its title and thumbnail are not drafted yet; move it to approved/ again to send it back to Gate 2 for them"]
+    if errs:
+        hold = GATE2_HELD + "; ".join(errs) + ". Fix it in this file and move it to approved/ again, or to rejected/ to reject it."
+        db.execute("UPDATE videos SET state = 'flagged', hold = ?, updated_at = datetime('now') WHERE slug = ?", (hold, slug))
+        return
+    db.execute("UPDATE packaging SET title = ?, thumbnail = ?, publish_at = ?, updated_at = datetime('now') WHERE slug = ?",
+               (title, thumbnail or "", publish_time(publish_at).strftime("%Y-%m-%d %H:%M"), slug))
+    db.execute("DELETE FROM uploads WHERE slug = ? AND video_id IS NULL", (slug,))
+    db.execute("UPDATE videos SET hold = NULL, state = 'gate2_approved', updated_at = datetime('now') WHERE slug = ?", (slug,))
 
 
 def rejection_reason(text):
@@ -132,12 +205,12 @@ def main():
     for row in db.execute("SELECT slug, folder FROM videos WHERE folder IS NOT NULL AND state NOT IN ('rejected', 'scheduled')").fetchall():
         if row["slug"] not in files:
             open_now.add((row["slug"], attention(db, row["slug"], f"file is missing from {row['folder']}/", new)))
-    # competitors.py, voice.py, shots.py, check.py and assemble.py raise and resolve their own competitor-UC<channel>, VOICE-,
-    # SHOTS-, CHECKS- and ASSEMBLY-<slug> items;
+    # competitors.py, voice.py, shots.py, check.py, assemble.py and distribute.py raise and resolve their own
+    # competitor-UC<channel>, VOICE-, SHOTS-, CHECKS-, ASSEMBLY- and UPLOAD-<slug> items;
     # GLOB is case-sensitive and Video slugs are lowercase
     for a in db.execute("""SELECT id, slug, message FROM attention WHERE resolved_at IS NULL
                            AND slug NOT GLOB 'competitor-UC*' AND slug NOT GLOB 'VOICE-*' AND slug NOT GLOB 'SHOTS-*'
-                           AND slug NOT GLOB 'CHECKS-*' AND slug NOT GLOB 'ASSEMBLY-*'""").fetchall():
+                           AND slug NOT GLOB 'CHECKS-*' AND slug NOT GLOB 'ASSEMBLY-*' AND slug NOT GLOB 'UPLOAD-*'""").fetchall():
         if (a["slug"], a["message"]) not in open_now:
             db.execute("UPDATE attention SET resolved_at = datetime('now') WHERE id = ?", (a["id"],))
     write_attention_note(db)
