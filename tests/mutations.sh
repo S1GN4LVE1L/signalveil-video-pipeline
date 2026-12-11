@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 bad=0
 m() { bash tests/mutate.sh "$@" || bad=1; }
-T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh L=lib/svdb.py SC=bin/scripts.py ST=tests/scripts_test.sh
+T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh L=lib/svdb.py SC=bin/scripts.py ST=tests/scripts_test.sh V=bin/voice.py VT=tests/voice_test.sh A=lib/approved.py
 
 # --- #4 Opportunities
 m $I "(?<!sv-)\\bclaude" "\\bclaude" $I "gateway callers allowed"
@@ -116,7 +116,7 @@ m $F 'if not covered:
 m $F '        if r["score"] is None:
             signals["breakout"]' '        if True:
             signals["breakout"]' $T "Breakout frozen once scored"
-m $F 'if reply and re.fullmatch(r"[0-9]{1,9}", reply):' 'if reply and re.fullmatch(r"-?[0-9]{1,9}", reply):' $T "balance: digits only"
+m $L 'if reply and re.fullmatch(r"[0-9]{1,9}", reply):' 'if reply and re.fullmatch(r"-?[0-9]{1,9}", reply):' $T "balance: digits only"
 m $F '(spent - v["credits_per_phrase"], TODAY))' '(0, TODAY))' $T "ledger corrected to actual charge"
 m $F 'spent = max(0, balance - after)' 'spent = balance - after' $T "actual charge never below 0"
 m $F '            balance = after
@@ -197,3 +197,30 @@ m $R 'db.execute("UPDATE scripts SET hold = NULL' 'None and db.execute("UPDATE s
 m $R '(row["state"] in APPROVE or row["state"] == "flagged") and folder == "rejected"' 'row["state"] in APPROVE and folder == "rejected"' $ST "Held Script rejected"
 m $R 'state = "Held" if row["state"] == "flagged" else row["state"]' 'state = row["state"]' $ST "refused move says Held"
 exit $bad
+
+# --- #7 Voiceover
+m $V 'if used + est > VIDIQ["credits_per_day"]:' 'if False:' $VT "voice: daily cap"
+m $V 'if balance is None:
+        return "vidIQ balance unknown", None' 'if False:
+        return "vidIQ balance unknown", None' $VT "voice: unknown balance fails closed"
+m $V 'if balance - est < VIDIQ["credit_floor"]:' 'if False:' $VT "voice: credit floor"
+m $V '(spent - est, TODAY)' '(0, TODAY)' $VT "voice: reservation corrected to the actual charge"
+m $V 'spent = max(0, balance - after)' 'spent = balance - after' $VT "voice: a top-up is never a negative charge"
+m $V 'isinstance(url, str) and re.fullmatch(r"https://[^\s\"\\<>]+", url) and ' 'isinstance(url, str) and ' $VT "voice: https MP3 only"
+m $V 'and (ip := public_ip(url))' 'and (ip := "93.184.215.14")' $VT "voice: MP3 URL through the SSRF guard"
+m $V 'max_bytes=VOICE["max_mp3_bytes"], ' '' $VT "voice: MP3 byte cap"
+m $L '            if binary:
+                return None
+' '' $VT "binary fetch over the cap is no file"
+m $V 'if not kokoro(narration, folder / "narration.wav"):
+        return None' 'if False:
+        return None' $VT "voice: no record without a Kokoro file"
+m $V 'WHERE v.state = '"'"'gate1_approved'"'"' AND s.script IS NOT NULL"""' 'WHERE s.script IS NOT NULL"""' $VT "voice: Gate 1-approved Videos only"
+m $V 'WHERE slug = ? AND resolved_at IS NULL", (f"VOICE-{slug}",))' 'WHERE 0 AND slug = ?", (f"VOICE-{slug}",))' $VT "voice: Attention resolved on success"
+m $V '        note_provider(row, provider)' '        pass' $VT "voice: voice_provider in the Script file"
+m $R " AND slug NOT GLOB 'VOICE-*'" "" $VT "reconcile leaves voice Attention to voice.py"
+m mcp/agents/voice.input-re '[^][<>{}[:cntrl:]]' '[^<>{}[:cntrl:]]' $VT "voice: [bracketed] audio tags refused"
+m bin/sv-claude 'if [ -f "$cfg.gate" ]; then' 'if false; then' $I "sv-claude runs the approval gate"
+m $A 'WHERE v.state = '"'"'gate1_approved'"'"' AND s.script IS NOT NULL' 'WHERE s.script IS NOT NULL' $I "gate: Gate 1-approved Scripts only"
+m $A 'lines[0] != f"voice {cfg['"'"'voice'"'"']['"'"'vidiq_voice'"'"']}"' 'not lines[0].startswith("voice ")' $I "gate: the fixed voice only"
+m $A '.get("narration") == lines[1]' '.get("narration") is not None' $I "gate: the narration word for word"

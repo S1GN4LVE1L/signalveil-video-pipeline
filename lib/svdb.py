@@ -1,12 +1,13 @@
 """Paths, DB and daily-note helpers shared by bin/ scripts.
-Env: VAULT, SV_STATE_DIR (holds opportunities.db), SV_TODAY (YYYY-MM-DD)."""
-import codecs, datetime, ipaddress, os, pathlib, re, socket, sqlite3, subprocess, urllib.parse
+Env: VAULT, SV_STATE_DIR (holds opportunities.db), SV_MEDIA_DIR (media per Video slug), SV_TODAY (YYYY-MM-DD)."""
+import codecs, datetime, ipaddress, os, pathlib, re, socket, sqlite3, subprocess, sys, urllib.parse
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 VAULT = pathlib.Path(os.environ.get("VAULT", pathlib.Path.home() / "Documents/Vault"))
 STATE = pathlib.Path(os.environ.get("SV_STATE_DIR") or pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "signalveil")
 DB = STATE / "opportunities.db"
 QUEUE = VAULT / "VideoQueue"
+MEDIA = pathlib.Path(os.environ.get("SV_MEDIA_DIR") or STATE / "media")  # spec story 63: media never goes in the Vault
 TODAY = os.environ.get("SV_TODAY") or datetime.date.today().isoformat()
 SHORT = "duration_s BETWEEN 1 AND 60"  # a Competitor Short (GLOSSARY): one minute or shorter, live streams (0 s) excluded
 
@@ -62,9 +63,10 @@ def public_ip(url):
     return str(ips[0]) if ips and all(ip.is_global for ip in ips) else None
 
 
-def fetch(url, headers=(), max_bytes=-1, pin=None):
+def fetch(url, headers=(), max_bytes=-1, pin=None, binary=False):
     """GET through curl (URL and headers on stdin, so keys stay out of the process list); the body, or None on failure.
-    A body over max_bytes stops the download there: its first max_bytes are kept.
+    A body over max_bytes stops the download there: its first max_bytes are kept (text), or None (binary: a cut file is useless).
+    binary: the body as bytes, not decoded.
     pin: the address from public_ip(url); curl connects only to it, so DNS can't change between check and fetch."""
     cfg = f'url = "{url}"\n' + "".join(f'header = "{h}"\n' for h in headers)
     if pin:
@@ -77,5 +79,25 @@ def fetch(url, headers=(), max_bytes=-1, pin=None):
         body = p.stdout.read(max_bytes + 1 if max_bytes >= 0 else -1)
         if 0 <= max_bytes < len(body):
             p.kill()
+            if binary:
+                return None
             return codecs.getincrementaldecoder("utf-8")().decode(body[:max_bytes])  # a character cut at the cap is dropped
-    return None if p.returncode else body.decode()
+    return None if p.returncode else body if binary else body.decode()
+
+
+def worker(name, text):
+    """stdout of bin/sv-claude <name>, or None if it failed."""
+    r = subprocess.run([str(REPO / "bin/sv-claude"), name], input=text, capture_output=True, text=True)
+    if r.returncode:
+        print(f"{pathlib.Path(sys.argv[0]).stem}: {name} worker exited {r.returncode}: {r.stderr.strip()[:300]}", file=sys.stderr)
+        return None
+    return r.stdout.strip()
+
+
+def vidiq_balance():
+    """vidIQ credits left, read by the balance worker; None when unreadable (callers fail closed)."""
+    reply = worker("balance", "balance\n")
+    if reply and re.fullmatch(r"[0-9]{1,9}", reply):
+        return int(reply)
+    print(f"{pathlib.Path(sys.argv[0]).stem}: vidIQ balance unreadable ({(reply or '')[:40]!r})", file=sys.stderr)
+    return None

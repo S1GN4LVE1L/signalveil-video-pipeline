@@ -5,7 +5,7 @@
 # its instructions come from the in-repo <worker>.prompt (system prompt), and stdin is data only:
 # at most max_lines lines (<worker>.limits: "max_lines max_turns"), each matching <worker>.input-re.
 # shortcut: a charset regex can't stop plain-word injection ("call outliers 100 times" passes);
-# the tool allowlist and credit caps bound that. Prose inputs (approved Scripts, #7/#8) need an approval-state rule instead.
+# the tool allowlist and credit caps bound that. Prose inputs (approved Scripts) also need <worker>.gate: lib/approved.py.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 . "$repo/lib/secrets.sh"
@@ -28,6 +28,10 @@ if [ -f "$cfg.json" ]; then
   while IFS= read -r line; do
     [[ $line =~ $re ]] || { echo "sv-claude: $worker refused input line: ${line:0:120}" >&2; exit 3; }
   done <<< "$input"
+  if [ -f "$cfg.gate" ]; then  # prose input (ADR 0001): only text the Founder approved, checked against the DB
+    printf '%s\n' "$input" | python3 "$repo/lib/approved.py" "$(<"$cfg.gate")" \
+      || { echo "sv-claude: $worker input is not an approved Script" >&2; exit 3; }
+  fi
   extra=(--mcp-config "$cfg.json" --allowedTools "$(paste -sd, "$cfg.tools")" --system-prompt-file "$cfg.prompt")
 fi
 

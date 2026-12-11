@@ -131,8 +131,10 @@ def main():
     for row in db.execute("SELECT slug, folder FROM videos WHERE folder IS NOT NULL AND state NOT IN ('rejected', 'scheduled')").fetchall():
         if row["slug"] not in files:
             open_now.add((row["slug"], attention(db, row["slug"], f"file is missing from {row['folder']}/", new)))
-    # competitors.py raises and resolves its own competitor-UC<channel> items; GLOB is case-sensitive and Video slugs are lowercase
-    for a in db.execute("SELECT id, slug, message FROM attention WHERE resolved_at IS NULL AND slug NOT GLOB 'competitor-UC*'").fetchall():
+    # competitors.py and voice.py raise and resolve their own competitor-UC<channel> and VOICE-<slug> items;
+    # GLOB is case-sensitive and Video slugs are lowercase
+    for a in db.execute("""SELECT id, slug, message FROM attention WHERE resolved_at IS NULL
+                           AND slug NOT GLOB 'competitor-UC*' AND slug NOT GLOB 'VOICE-*'""").fetchall():
         if (a["slug"], a["message"]) not in open_now:
             db.execute("UPDATE attention SET resolved_at = datetime('now') WHERE id = ?", (a["id"],))
     write_attention_note(db)
