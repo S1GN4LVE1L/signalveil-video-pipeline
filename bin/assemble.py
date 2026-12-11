@@ -8,8 +8,8 @@
    in from captions.ass, the Voiceover muxed.
 3. Two-pass loudnorm to `assembly.lufs`. 4. Checks on final.mp4: size, length, codecs, loudness (ebur128), and captions
    equal to the Script (read back from what the renderer was given). All pass: gate2_pending. Any fails: Held (why in
-   videos.hold); moved to approved/ it goes to Gate 2 as it is. No render at all: it stays `checked` with Attention
-   (ASSEMBLY-<slug>), tried again next run. The check results go in the Video's file. No model call.
+   videos.hold); moved to approved/ it goes to Gate 2 as it is. A render of the wrong size or codecs is broken, not Held;
+   like no render at all, it stays `checked` with Attention (ASSEMBLY-<slug>), tried again next run. The check results go in the Video's file. No model call.
 Env: see lib/svdb.py, SV_SCORING, SV_FFMPEG (absolute path to an ffmpeg with libass; ffprobe beside it), SV_NPX.
 """
 import difflib, json, os, pathlib, re, shutil, subprocess, sys
@@ -249,7 +249,7 @@ def lufs(path):
 
 
 def checks(final, captions_ok):
-    """[(name, ok)]: each named as measured, so the Founder sees the value."""
+    """[(name, ok)] for size, length, codecs, loudness, captions: each named as measured, so the Founder sees the value."""
     p = probe(final)
     v = next((s for s in p["streams"] if s["codec_type"] == "video"), {})
     a = next((s for s in p["streams"] if s["codec_type"] == "audio"), {})
@@ -316,6 +316,10 @@ def assemble(db, row):
         given = ass_captions(work / "captions.ass")
     loudnorm(render, final)
     results = checks(final, given == " ".join(script["narration"].split()))
+    if broken := [name for name, ok in results[:3:2] if not ok]:  # size or codecs: a broken render, never the Founder's call
+        final.unlink()
+        attention(db, slug, f"the render is broken ({'; '.join(broken)}); it stays before Gate 2 and is tried again next run")
+        return
     failed_checks = [name for name, ok in results if not ok]
     hold = (HELD + "; ".join(failed_checks) + ". Move it to approved/ to take it to Gate 2 as it is, or to rejected/ to "
             "reject it.") if failed_checks else None

@@ -74,21 +74,30 @@ grep -qi flagged <<< "$h" && fail "Founder-facing hold says flagged: $h"
 reconcile
 [ -f "$q/flagged/long.md" ] && grep -qF "5.5 s, outside 3–5 s: failed" "$q/flagged/long.md" || fail "Held Short not in flagged/ with its checks"
 grep -qF "long]]: Short Held before Gate 2" "$VAULT/Feeds/2026-03-09.md" || fail "hold not in Attention"
+[ "$(sql "SELECT count(*) FROM checks WHERE slug = 'long'")$(sql "SELECT count(*) FROM assemblies WHERE slug = 'long'")" = 11 ] \
+  || fail "a Held render must have both a checks and an assemblies row here"
 mv "$q/flagged/long.md" "$q/approved/"; reconcile
 [ "$(state long)" = gate2_pending ] && [ -z "$(hold long)" ] || fail "Held Short approved not at Gate 2: $(state long)"
 reconcile; [ -f "$q/ready/long.md" ] || fail "approved Held Short not in ready/"
 
-# --- 4. a render of the wrong size, codecs or loudness is Held naming each (ffprobe and ebur128 made to report them)
+# --- 4. a render of the wrong size or codecs is broken: not Held, it stays checked with Attention and no final.mp4;
+# a loudness off target is Held (ffprobe and ebur128 made to report them)
 mkdir "$t/bad"
 printf '#!/bin/sh\n%s "$@" | sed -e "s/\\"width\\": 1080/\\"width\\": 720/" -e "s/\\"h264\\"/\\"hevc\\"/"\n' "$FP" > "$t/bad/ffprobe"
 printf '#!/bin/sh\ncase "$*" in *ebur128*) %s "$@"; s=$?; echo "    I:         -20.0 LUFS" >&2; exit $s;; esac\nexec %s "$@"\n' "$FF" "$FF" > "$t/bad/ffmpeg"
-chmod +x "$t/bad/ffprobe" "$t/bad/ffmpeg"
+mkdir "$t/q"; cp "$t/bad/ffmpeg" "$t/q/"; ln -s "$FP" "$t/q/ffprobe"  # q: loudness off target only
+chmod +x "$t/bad/ffprobe" "$t/bad/ffmpeg" "$t/q/ffmpeg"
 video bad 4
 SV_NPX=false SV_FFMPEG=$t/bad/ffmpeg run
-h=$(hold bad)
-for c in "720×1920, not 1080×1920" "codecs hevc/aac, not H.264/AAC" "-20.0 LUFS, not within ±1 of -14"; do
-  grep -qF -- "$c" <<< "$h" || fail "hold does not name '$c': $h"
+[ "$(state bad)" = checked ] && [ -z "$(hold bad)" ] || fail "a broken render not kept checked: $(state bad) $(hold bad)"
+for c in "720×1920, not 1080×1920" "codecs hevc/aac, not H.264/AAC"; do
+  grep -qF -- "$c" <<< "$(att bad)" || fail "Attention does not name '$c': $(att bad)"
 done
+[ -e "$SV_MEDIA_DIR/bad/final.mp4" ] && fail "a broken render left as final.mp4"
+[ "$(sql "SELECT count(*) FROM assemblies WHERE slug = 'bad'")" = 0 ] || fail "a broken render recorded as assembled"
+video quiet 4
+SV_NPX=false SV_FFMPEG=$t/q/ffmpeg run
+[ "$(state quiet)" = flagged ] && grep -qF -- "-20.0 LUFS, not within ±1 of -14" <<< "$(hold quiet)" || fail "loudness off target not Held: $(state quiet) $(hold quiet)"
 
 # --- 5. no render at all: stays checked with one Attention item, kept through reconcile; a broken Video doesn't stop the others
 printf '#!/bin/sh\ncase "$*" in *captions.ass*) exit 1;; esac\nexec %s "$@"\n' "$FF" > "$t/bin/ffmpeg"; chmod +x "$t/bin/ffmpeg"

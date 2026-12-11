@@ -340,4 +340,6 @@ m $X "    db.execute(\"UPDATE attention SET resolved_at = datetime('now') WHERE 
 m $X '        except Exception as e:  # one bad Video must not stop the others; it stays before Gate 2' '        except ZeroDivisionError as e:' $XT "assemble: a bad Video doesn't stop the run"
 m $R " AND slug NOT GLOB 'ASSEMBLY-*'" "" $XT "reconcile leaves assembly Attention to assemble.py"
 m $R "WHEN slug IN (SELECT slug FROM assemblies) THEN 'gate2_pending'" "WHEN 0 THEN 'gate2_pending'" $XT "reconcile: a Held render accepted goes to Gate 2"
+m $X 'if broken := [name for name, ok in results[:3:2] if not ok]:' 'if broken := []:' $XT "assemble: wrong size or codecs is broken, never Held"
+m $X '        final.unlink()' '        pass' $XT "assemble: a broken render leaves no final.mp4"
 exit $bad
