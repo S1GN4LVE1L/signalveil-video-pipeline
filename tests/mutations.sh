@@ -407,4 +407,31 @@ m $K 'total, cur = (total, cur * 100) if t == "hundred" else (total + cur * SCAL
 m $K 'pass  # "one hundred and five"' 'break' $KT "hundred and five is one number"
 m $K 'r"(?<=\d),(?=\d{3}\b)", ""' 'r"x^", ""' $KT "1,000 is one number"
 m $K 're.sub(r"(?<=\d) (?=\.\d)", "", ' '(' $KT "a decimal split into two words is one number"
+# --- #12 schedule and housekeeping
+SG=bin/stage.sh AD=bin/advance.sh N=bin/nightly.py GT=tests/schedule_test.sh
+m $SG 'for try in 1 2; do' 'for try in 1; do' $GT "stage: a failed step is tried once more"
+m $SG '    sql "UPDATE attention SET resolved_at = datetime('"'"'now'"'"') WHERE slug = ? AND resolved_at IS NULL" "STAGE-$name"' '    true' $GT "stage: a success resolves its Attention item"
+m $SG 'if [ -z "$open" ]; then' 'if true; then' $GT "stage: one Attention item and one notification per open failure"
+m $SG '  ! command -v "$notify" > /dev/null || "$notify" "Signalveil: needs attention" "$msg"' '  true' $GT "stage: a new Attention item notifies"
+m $SG 'exit 1' 'exit 0' $GT "stage: a step that fails twice exits non-zero"
+m $AD '"$bin/stage.sh" "$step" || bad=1' '"$bin/stage.sh" "$step" || exit 1' $GT "advance: a failing step doesn't stop the later ones"
+m $AD 'exit $bad' 'exit 0' $GT "advance: a failing step makes the run fail"
+m $AD 'flock -n 9 ||' 'true ||' $GT "advance: runs don't overlap"
+m $N 'KEEP = 14' 'KEEP = 15' $GT "nightly: 14 backups kept"
+m $N 'BACKUPS.glob("opportunities-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].db")' 'BACKUPS.glob("*")' $GT "nightly: rotation removes only backups"
+m $N "WHERE state = 'scheduled' AND date(updated_at" "WHERE date(updated_at" $GT "nightly: work files only of scheduled Videos"
+m $N "date(updated_at, 'localtime', '+7 days') < ?" "date(updated_at, 'localtime', '+7 days') <= ?" $GT "nightly: work files kept 7 days"
+m $N 'if p.name != "final.mp4":' 'if True:' $GT "nightly: work-file retention keeps final.mp4"
+m $N 'folder.iterdir()) if folder.is_dir() else []' 'folder.iterdir())' $GT "nightly: a scheduled Video without a folder"
+m $N "WHERE videos.state = 'scheduled' AND date(publish_at" "WHERE date(publish_at" $GT "nightly: final.mp4 only of scheduled Videos"
+m $N "date(publish_at, '+90 days') < ?" "date(publish_at, '+90 days') <= ?" $GT "nightly: final.mp4 kept 90 days after publish"
+m $N 'if (MEDIA / slug / "final.mp4").exists():' 'if True:' $GT "nightly: a removed final.mp4 on a second run"
+m $R " AND slug NOT GLOB 'STAGE-*'" "" $GT "reconcile leaves STAGE- items to stage.sh"
+m $N "date(updated_at, 'localtime', '+7 days')" "date(updated_at, '+7 days')" $GT "nightly: the scheduling date is local"
+m bin/install-timers.sh '  exit
+fi' '  :
+fi' $GT "install-timers: --list installs nothing"
+m systemd/sv-advance.timer 'OnCalendar=*-*-* 23:00' '' $GT "advance timer runs at 23:00"
+m systemd/sv-nightly.service 'ExecStart=@REPO@/bin/stage.sh nightly.py' 'ExecStart=@REPO@/bin/nightly.py' $GT "nightly runs through stage.sh"
+m systemd/sv-opportunities.service 'ExecStart=@REPO@/bin/stage.sh feed-opportunities.sh' 'ExecStart=@REPO@/bin/feed-opportunities.sh' $GT "Opportunities run through stage.sh"
 exit $bad

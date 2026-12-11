@@ -206,11 +206,12 @@ def main():
         if row["slug"] not in files:
             open_now.add((row["slug"], attention(db, row["slug"], f"file is missing from {row['folder']}/", new)))
     # competitors.py, voice.py, shots.py, check.py, assemble.py and distribute.py raise and resolve their own
-    # competitor-UC<channel>, VOICE-, SHOTS-, CHECKS-, ASSEMBLY- and UPLOAD-<slug> items;
+    # competitor-UC<channel>, VOICE-, SHOTS-, CHECKS-, ASSEMBLY- and UPLOAD-<slug> items, stage.sh its STAGE-<step> items;
     # GLOB is case-sensitive and Video slugs are lowercase
     for a in db.execute("""SELECT id, slug, message FROM attention WHERE resolved_at IS NULL
                            AND slug NOT GLOB 'competitor-UC*' AND slug NOT GLOB 'VOICE-*' AND slug NOT GLOB 'SHOTS-*'
-                           AND slug NOT GLOB 'CHECKS-*' AND slug NOT GLOB 'ASSEMBLY-*' AND slug NOT GLOB 'UPLOAD-*'""").fetchall():
+                           AND slug NOT GLOB 'CHECKS-*' AND slug NOT GLOB 'ASSEMBLY-*' AND slug NOT GLOB 'UPLOAD-*'
+                           AND slug NOT GLOB 'STAGE-*'""").fetchall():
         if (a["slug"], a["message"]) not in open_now:
             db.execute("UPDATE attention SET resolved_at = datetime('now') WHERE id = ?", (a["id"],))
     write_attention_note(db)
