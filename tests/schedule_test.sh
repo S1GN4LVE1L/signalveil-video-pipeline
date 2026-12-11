@@ -6,7 +6,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
 export HOME=$t/home XDG_CONFIG_HOME=$t/home/.config VAULT=$t/vault SV_STATE_DIR=$t/state SV_MEDIA_DIR=$t/media \
-  SV_TODAY=2026-06-01 SV_NOTIFY=$t/notify PATH=$t/bin:$PATH TZ=UTC  # updated_at is UTC, read as local time
+  SV_TODAY=2026-06-01 SV_NOTIFY=$t/notify PATH=$t/bin:$PATH TZ=XXX-9  # UTC+9: updated_at is UTC, read as local time
 mkdir -p "$t/bin" "$HOME"
 printf '#!/bin/sh\necho "$2" >> "%s/notified"\n' "$t" > "$t/notify"
 printf '#!/bin/sh\necho "$*" >> "%s/systemctl"\n' "$t" > "$t/bin/systemctl"
@@ -17,12 +17,15 @@ sql() { sqlite3 "$SV_STATE_DIR/opportunities.db" "$1"; }
 list=$("$repo/bin/install-timers.sh" --list)
 for u in sv-opportunities sv-advance sv-nightly; do grep -q "$XDG_CONFIG_HOME/systemd/user/$u.timer" <<< "$list" || fail "--list lacks $u.timer"; done
 grep -q 'OnCalendar=\*-\*-\* 06:45' <<< "$list" || fail "--list lacks the 06:45 schedule"
-grep -q 'OnCalendar=\*-\*-\* 07..22:00/15' <<< "$list" || fail "--list lacks the 15-minute schedule"
+grep -q 'OnCalendar=\*-\*-\* 07..22:00/15' <<< "$list" && grep -q 'OnCalendar=\*-\*-\* 23:00' <<< "$list" || fail "--list lacks the 15-minute schedule to 23:00"
+grep -q 'OnCalendar=\*-\*-\* 03:30' <<< "$list" || fail "--list lacks the nightly schedule"
 [ ! -e "$XDG_CONFIG_HOME/systemd" ] && [ ! -e "$t/systemctl" ] || fail "--list installed something"
 "$repo/bin/install-timers.sh" > "$t/out"
 units=$XDG_CONFIG_HOME/systemd/user
 for u in sv-opportunities sv-advance sv-nightly; do [ -f "$units/$u.timer" ] && [ -f "$units/$u.service" ] || fail "$u not installed"; done
 grep -qx "ExecStart=$repo/bin/advance.sh" "$units/sv-advance.service" || fail "unit not rendered with the repo path"
+grep -qx "ExecStart=$repo/bin/stage.sh feed-opportunities.sh" "$units/sv-opportunities.service" || fail "Opportunities not run through stage.sh"
+grep -qx "ExecStart=$repo/bin/stage.sh nightly.py" "$units/sv-nightly.service" || fail "nightly not run through stage.sh"
 grep -qx -- '--user enable --now sv-opportunities.timer sv-advance.timer sv-nightly.timer' "$t/systemctl" || fail "timers not enabled"
 grep -q -- '--user list-timers' "$t/systemctl" || fail "timers not listed after install"
 if command -v systemd-analyze > /dev/null; then
@@ -95,8 +98,8 @@ video() {  # slug state updated_at publish_at (or '' for no packaging row)
   [ -z "$4" ] || sql "INSERT INTO packaging (slug, title, thumbnail, publish_at) VALUES ('$1', 't', 'thumbnail.jpg', '$4')"
   mkdir -p "$SV_MEDIA_DIR/$1/shots"; touch "$SV_MEDIA_DIR/$1/"{final.mp4,narration.wav,thumbnail.jpg} "$SV_MEDIA_DIR/$1/shots/shot-1.mp4"
 }
-video old-aaaaaa scheduled '2026-05-24 23:59:59' '2026-03-02 17:00'   # 8 days after scheduling, 91 after publish
-video edge-bbbbbb scheduled '2026-05-25 00:00:00' '2026-03-03 17:00'  # exactly 7 and 90 days
+video old-aaaaaa scheduled '2026-05-24 14:59:59' '2026-03-02 17:00'   # 05-24 23:59:59 local: 8 days after scheduling, 91 after publish
+video edge-bbbbbb scheduled '2026-05-24 16:00:00' '2026-03-03 17:00'  # 05-25 01:00 local: exactly 7 and 90 days
 video soon-cccccc scheduled '2026-01-01 00:00:00' '2026-06-05 17:00'  # old scheduling, publish still ahead
 video held-dddddd gate2_approved '2026-01-01 00:00:00' '2026-01-02 17:00'  # past Gate 2 but not on YouTube
 video flag-eeeeee flagged '2026-01-01 00:00:00' '2026-01-02 17:00'

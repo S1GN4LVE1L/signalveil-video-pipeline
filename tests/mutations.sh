@@ -372,4 +372,11 @@ m $N "WHERE videos.state = 'scheduled' AND date(publish_at" "WHERE date(publish_
 m $N "date(publish_at, '+90 days') < ?" "date(publish_at, '+90 days') <= ?" $GT "nightly: final.mp4 kept 90 days after publish"
 m $N 'if (MEDIA / slug / "final.mp4").exists():' 'if True:' $GT "nightly: a removed final.mp4 on a second run"
 m $R " AND slug NOT GLOB 'STAGE-*'" "" $GT "reconcile leaves STAGE- items to stage.sh"
+m $N "date(updated_at, 'localtime', '+7 days')" "date(updated_at, '+7 days')" $GT "nightly: the scheduling date is local"
+m bin/install-timers.sh '  exit
+fi' '  :
+fi' $GT "install-timers: --list installs nothing"
+m systemd/sv-advance.timer 'OnCalendar=*-*-* 23:00' '' $GT "advance timer runs at 23:00"
+m systemd/sv-nightly.service 'ExecStart=@REPO@/bin/stage.sh nightly.py' 'ExecStart=@REPO@/bin/nightly.py' $GT "nightly runs through stage.sh"
+m systemd/sv-opportunities.service 'ExecStart=@REPO@/bin/stage.sh feed-opportunities.sh' 'ExecStart=@REPO@/bin/feed-opportunities.sh' $GT "Opportunities run through stage.sh"
 exit $bad

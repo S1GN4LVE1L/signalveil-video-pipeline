@@ -3,5 +3,5 @@ Description=Signalveil: back up opportunities.db and remove expired media
 
 [Service]
 Type=oneshot
-EnvironmentFile=-%h/.config/signalveil/env
+EnvironmentFile=-%h/.config/signalveil-pipeline.env
 ExecStart=@REPO@/bin/stage.sh nightly.py
