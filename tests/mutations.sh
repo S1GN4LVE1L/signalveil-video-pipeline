@@ -144,7 +144,7 @@ m $SC '.replace("<", "\\u003c")' '.replace("<", "<")' $ST "source text cannot cl
 m $SC 'errs = schema_errors(SCRIPT_SCHEMA, s)' 'errs = []' $ST "Script schema"
 m $SC 'if c["claim"] > len(rec["claims"])]' 'if False]' $ST "Claim outside the Opportunity"
 m $SC 'if c["source_url"] not in rec["source_urls"]]' 'if False]' $ST "source outside the Opportunity"
-m $SC 'c["text"] = rec["claims"][c["claim"] - 1]["text"]' 'c["text"] = "x"' $ST "Claim words from the Opportunity"
+m $SC 'c["text"] = words[c["claim"] - 1]' 'c["text"] = "x"' $ST "Claim words from the Opportunity"
 m $SC '        if body is None:' '        if False:' $ST "unfetchable source holds"
 m $SC '.strip()[:SOURCE_CHARS]' '.strip()' $ST "source text capped"
 m $SC '"(?is)<(script|style)' '"(?is)<(nomatch)' $ST "page scripts stripped"

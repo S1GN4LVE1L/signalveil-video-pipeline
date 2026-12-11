@@ -94,8 +94,9 @@ def write(rec, _script):
     s = ask("script", SCRIPT_SCHEMA, lambda s: script_errors(s, rec), opportunity=numbered)
     if s is None:
         return None, "Script writer reply unusable after one retry"
+    words = [c["text"] for c in rec["claims"]]
     for c in s["claims"]:  # the Opportunity's words and the source's own host, never the writer's
-        c["text"] = rec["claims"][c["claim"] - 1]["text"]
+        c["text"] = words[c["claim"] - 1]
         c["source_tag"] = (urllib.parse.urlsplit(c["source_url"]).hostname or "").removeprefix("www.")
     return s, None
 
@@ -114,8 +115,9 @@ def verdict_errors(reply, claims, sources, said):
     if sorted(x["claim"] for x in v) != list(range(1, len(claims) + 1)):
         return ["not exactly one verdict per Claim"]
     errs += [f"unbacked statement not in the hook or narration: {u[:80]}" for u in reply["unbacked"] if norm(u) not in said]
+    page = {c["claim"]: sources[c["source_url"]] for c in claims}
     for x in v:
-        quote, source = norm(x["quote"]), sources[claims[x["claim"] - 1]["source_url"]]
+        quote, source = norm(x["quote"]), page[x["claim"]]
         if x["verdict"] != "not_found" and not quote:
             errs.append(f"Claim {x['claim']}: no quote")
         elif quote and quote not in source:
