@@ -53,5 +53,8 @@
     "video_credits_per_s": 1.5,
     "video_min_s": 3,
     "max_bytes": 50000000
+  },
+  "checks": {
+    "min_p": 0.5
   }
 }

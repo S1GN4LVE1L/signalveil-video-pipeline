@@ -5,7 +5,8 @@
    rejected/ (optional `reason:` line) from a state waiting on the Founder is applied; any other move
    opens an Attention item and the file stays where it is.
    A Held Video (flagged, with why in videos.hold) keeps that Attention item open until the Founder moves it:
-   to rejected/ rejects it, to approved/ sends it back (state approved, hold cleared).
+   to rejected/ rejects it, to approved/ sends a Held Script back (state approved) or accepts a Voiceover Held by the
+   caption checks (state checked); either way the hold is cleared.
 2. Every other file is moved to the folder its state maps to, and its frontmatter `state`,
    `rejection_reason` and `updated` are rewritten from the DB.
 3. The `## Attention` section at the top of the daily note lists open problems and items waiting on the Founder.
@@ -78,15 +79,16 @@ def reconcile_item(db, slug, paths, new):
     if folder != home:  # moved by the Founder
         if row["state"] in APPROVE and folder == "approved":
             db.execute("UPDATE videos SET state = ?, updated_at = datetime('now') WHERE slug = ?", (APPROVE[row["state"]], slug))
-        elif row["state"] == "flagged" and folder == "approved":  # a Held Video sent back
-            db.execute("UPDATE videos SET state = 'approved', hold = NULL, updated_at = datetime('now') WHERE slug = ?", (slug,))
+        elif row["state"] == "flagged" and folder == "approved":  # a Held Script sent back; a Held Voiceover accepted (checks ran)
+            db.execute("""UPDATE videos SET state = CASE WHEN slug IN (SELECT slug FROM checks) THEN 'checked' ELSE 'approved' END,
+                          hold = NULL, updated_at = datetime('now') WHERE slug = ?""", (slug,))
         elif (row["state"] in APPROVE or row["state"] == "flagged") and folder == "rejected":
             db.execute("UPDATE videos SET state = 'rejected', rejection_reason = ?, updated_at = datetime('now') WHERE slug = ?",
                        (rejection_reason(path.read_text()), slug))
         else:
             rewrite_frontmatter(path, row)  # hand edits are overwritten even while the move is refused
             state = "Held" if row["state"] == "flagged" else row["state"]
-            return attention(db, slug, f"moved to {folder}/ while {state}; only a pick, Gate 1, Stills, Gate 2 or a Held Script can be approved or rejected. Move it back to {home}/", new)
+            return attention(db, slug, f"moved to {folder}/ while {state}; only a pick, Gate 1, Stills, Gate 2 or a Held Video can be approved or rejected. Move it back to {home}/", new)
         row = db.execute("SELECT * FROM videos WHERE slug = ?", (slug,)).fetchone()
     rewrite_frontmatter(path, row)
     target = QUEUE / folder_for(row["state"]) / path.name
@@ -128,10 +130,12 @@ def main():
     for row in db.execute("SELECT slug, folder FROM videos WHERE folder IS NOT NULL AND state NOT IN ('rejected', 'scheduled')").fetchall():
         if row["slug"] not in files:
             open_now.add((row["slug"], attention(db, row["slug"], f"file is missing from {row['folder']}/", new)))
-    # competitors.py, voice.py and shots.py raise and resolve their own competitor-UC<channel>, VOICE- and SHOTS-<slug> items;
+    # competitors.py, voice.py, shots.py and check.py raise and resolve their own competitor-UC<channel>, VOICE-, SHOTS- and
+    # CHECKS-<slug> items;
     # GLOB is case-sensitive and Video slugs are lowercase
     for a in db.execute("""SELECT id, slug, message FROM attention WHERE resolved_at IS NULL
-                           AND slug NOT GLOB 'competitor-UC*' AND slug NOT GLOB 'VOICE-*' AND slug NOT GLOB 'SHOTS-*'""").fetchall():
+                           AND slug NOT GLOB 'competitor-UC*' AND slug NOT GLOB 'VOICE-*' AND slug NOT GLOB 'SHOTS-*'
+                           AND slug NOT GLOB 'CHECKS-*'""").fetchall():
         if (a["slug"], a["message"]) not in open_now:
             db.execute("UPDATE attention SET resolved_at = datetime('now') WHERE id = ?", (a["id"],))
     write_attention_note(db)
