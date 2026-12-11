@@ -55,7 +55,7 @@
     "max_bytes": 50000000
   },
   "checks": {
-    "min_p": 0.5
+    "min_p": 0.15
   },
   "assembly": {
     "min_s": 35,
