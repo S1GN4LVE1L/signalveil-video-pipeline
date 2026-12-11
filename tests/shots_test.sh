@@ -147,6 +147,10 @@ att day-cap | grep -q 'Higgsfield waits: daily cap reached (399 of 400' || fail 
 [ -z "$(shot day-cap 1 fallback)" ] || fail "daily cap made a local card"
 sql "DELETE FROM api_calls"; sql "INSERT INTO api_calls (day, api, n) VALUES ('2026-03-01', 'higgsfield_credits', 1499), ('2026-02-28', 'higgsfield_credits', 50)"; run
 [ "$(calls),$(state day-cap)" = "$c,gate1_approved" ] && att day-cap | grep -q 'monthly cap reached (1499 of 1500' || fail "monthly cap: $(att day-cap)"
+# a Video waiting run after run has one open wait item, kept current, never a new one per run
+run; sql "UPDATE api_calls SET n = 1500 WHERE day = '2026-03-01'"; run
+[ "$(sql "SELECT count(*) FROM attention WHERE slug = 'SHOTS-day-cap'")" = 1 ] && att day-cap | grep -q '(1500 of 1500' \
+  || fail "a waiting Video raised a new Attention item per run: $(sql "SELECT message FROM attention WHERE slug = 'SHOTS-day-cap'")"
 sql "DELETE FROM api_calls"; run
 [ "$(state day-cap)" = stills_pending ] || fail "Video not made once the caps cleared: $(state day-cap)"
 [ -z "$(att day-cap)" ] || fail "cap Attention not resolved: $(att day-cap)"

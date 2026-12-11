@@ -282,4 +282,5 @@ m $P '        db.execute("DELETE FROM spend WHERE id = ?", (spend_id,))' '      
 m $P '        book(db, -est)' '        pass' $PT "shots: an over-cap quote frees its reservation"
 m $P 'if job == OVER:' 'if False:' $PT "shots: an over-cap quote falls back at once"
 m $SL 'and s["duration_s"] < HF["video_min_s"]:' 'and False:' $ST "shots: hook and broll at least the model's minimum"
+m $P '    if not db.execute("UPDATE attention SET message = ? WHERE slug = ? AND message LIKE ? AND resolved_at IS NULL",' '    if not db.execute("UPDATE attention SET message = ? WHERE 0 AND slug = ? AND message LIKE ?",' $PT "shots: one open wait item per Video"
 exit $bad

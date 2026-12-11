@@ -26,6 +26,7 @@ from shotlist import ANIMATED, HF, HIGGSFIELD, num, price, renderer, shot_errors
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 FELL_BACK = "is a local card instead of Higgsfield"
 OVER = "over"
+WAITS = "Higgsfield waits: "
 IN_PRODUCTION = ("gate1_approved", "stills_pending", "stills_approved", "producing")
 
 
@@ -102,7 +103,7 @@ def make(db, slug, n, step, shot):
     while (tries := total(db, "SELECT count(*) FROM spend WHERE slug = ? AND shot = ?", slug, n)) < HF["max_attempts"]:
         if capped := over_cap(db, slug, price(step, shot)):
             if capped[0] != "per-Short":  # a new day or month frees it
-                attention(db, slug, f"Higgsfield waits: {capped[1]}; tried again on the next run")
+                wait(db, slug, f"{WAITS}{capped[1]}; tried again on the next run")
                 return None
             return fall_back(db, slug, n, shot, capped[1])
         job = call(db, slug, n, step, shot, still, out)
@@ -115,6 +116,13 @@ def make(db, slug, n, step, shot):
                 db.execute("UPDATE shots SET clip_file = ? WHERE slug = ? AND n = ?", (str(out), slug, n))
             return True
     return fall_back(db, slug, n, shot, f"{tries} attempts used, the last {step} failed")
+
+
+def wait(db, slug, message):
+    """One open wait item per Video, kept current, never a new one each run (reconcile runs every 15 minutes)."""
+    if not db.execute("UPDATE attention SET message = ? WHERE slug = ? AND message LIKE ? AND resolved_at IS NULL",
+                      (message, f"SHOTS-{slug}", WAITS + "%")).rowcount:
+        attention(db, slug, message)
 
 
 def fall_back(db, slug, n, shot, why):
