@@ -365,7 +365,7 @@ m $D '[ -x "$bin/$step" ] ||' 'true ||' $GT "advance: a step not in bin/ yet is 
 m $N 'KEEP = 14' 'KEEP = 15' $GT "nightly: 14 backups kept"
 m $N 'BACKUPS.glob("opportunities-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].db")' 'BACKUPS.glob("*")' $GT "nightly: rotation removes only backups"
 m $N "WHERE state = 'scheduled' AND date(updated_at" "WHERE date(updated_at" $GT "nightly: work files only of scheduled Videos"
-m $N "date(updated_at, '+7 days') < ?" "date(updated_at, '+7 days') <= ?" $GT "nightly: work files kept 7 days"
+m $N "date(updated_at, 'localtime', '+7 days') < ?" "date(updated_at, 'localtime', '+7 days') <= ?" $GT "nightly: work files kept 7 days"
 m $N 'if p.name != "final.mp4":' 'if True:' $GT "nightly: work-file retention keeps final.mp4"
 m $N 'folder.iterdir()) if folder.is_dir() else []' 'folder.iterdir())' $GT "nightly: a scheduled Video without a folder"
 m $N "WHERE videos.state = 'scheduled' AND date(publish_at" "WHERE date(publish_at" $GT "nightly: final.mp4 only of scheduled Videos"

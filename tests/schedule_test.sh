@@ -6,7 +6,7 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
 export HOME=$t/home XDG_CONFIG_HOME=$t/home/.config VAULT=$t/vault SV_STATE_DIR=$t/state SV_MEDIA_DIR=$t/media \
-  SV_TODAY=2026-06-01 SV_NOTIFY=$t/notify PATH=$t/bin:$PATH
+  SV_TODAY=2026-06-01 SV_NOTIFY=$t/notify PATH=$t/bin:$PATH TZ=UTC  # updated_at is UTC, read as local time
 mkdir -p "$t/bin" "$HOME"
 printf '#!/bin/sh\necho "$2" >> "%s/notified"\n' "$t" > "$t/notify"
 printf '#!/bin/sh\necho "$*" >> "%s/systemctl"\n' "$t" > "$t/bin/systemctl"
