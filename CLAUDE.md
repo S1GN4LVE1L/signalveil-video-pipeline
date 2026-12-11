@@ -22,11 +22,13 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents
 - Sandbox: commit signing (1Password agent), `gh` and `todo` only work with the sandbox off. `$TMPDIR` differs in and out of the sandbox, so never share temp files between the two.
 - Stage files by path, never `git add -A`: the untracked dotfiles (`.bashrc`, `.idea`, `.mcp.json`…) are sandbox placeholders.
 - Every model call goes through `bin/sv-claude <worker>`; tests point `$CLAUDE` at a fake (sv-claude ignores PATH). `invariants_test.sh` fails on any other caller.
-- Paths come from env: `VAULT`, `SV_STATE_DIR` (holds `opportunities.db`), `SV_TODAY`, `SV_NOTIFY`, so tests run on a throwaway Vault and DB.
+- Paths come from env: `VAULT`, `SV_STATE_DIR` (holds `opportunities.db`), `SV_MEDIA_DIR` (media per Video slug, on the second drive; only Markdown goes in the Vault), `SV_TODAY`, `SV_NOTIFY`, so tests run on a throwaway Vault, DB and media folder.
 - One branch and PR per issue (`issue-N-<slug>`, body says `Closes #N`), merged with a merge commit.
 - GitHub: the repo is `S1GN4LVE1L/signalveil-video-pipeline`; keep `gh auth switch -u S1GN4LVE1L` active (Actions on `nilhemdot` are billing-locked).
 - After a push, wait on the run for that commit (`gh run list --commit <sha>`), not the latest run listed.
 - `bin/feed-opportunities.sh` needs `$SV_STATE_DIR/entries/<date>.json` (written by rss-signalveil's `feed-digest.sh`) and `$SV_CONFIG_DIR/youtube-api` (mode 600); scoring weights and caps live in `config/scoring.json` (`SV_SCORING` overrides).
+- Any URL from a feed or a model reply goes through `svdb.public_ip(url)` and `fetch(url, pin=ip)` (SSRF guard: public addresses, port 443, curl pinned); tests set `SV_RESOLVE` (`host=ip`, `*=ip`) as their DNS.
 - vidIQ spend: reserve credits in `api_calls` (`api='vidiq_credits'`, the shared 60/day ledger) before each call; read the balance with the `balance` worker (input `balance`, fail closed).
+- Kokoro (the draft and fallback voice): `bin/install-kokoro.sh` installs it into `~/.local/share/signalveil/kokoro` (uv, Python 3.12, kokoro 0.9.4, en_core_web_sm 3.8.0; needs `espeak-ng`); tests use a fake via `SV_KOKORO`.
 - `$SV_CONFIG_DIR/competitors.txt` (one `UC…` channel ID per line) must be mode 600 like every file there; `feed-opportunities.sh` runs `bin/competitors.py` (non-fatal) before `opportunities.py`.
 - Commit before `tests/mutate.sh` (it restores with `git checkout`); the fake claude in `opportunities_test.sh` picks a worker by `agents/<worker>.json` in its args.

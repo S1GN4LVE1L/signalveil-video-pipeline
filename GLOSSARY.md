@@ -78,6 +78,14 @@ _Avoid_: Highlight, excerpt
 One visual segment of a Video, rendered locally or by Higgsfield.
 _Avoid_: Scene, B-roll (as the general term)
 
+**Voiceover**:
+The narration audio of a Video, read word for word from its Gate 1-approved Script by vidIQ in one fixed voice, or by Kokoro when vidIQ fails or hits its cap.
+_Avoid_: Narration (that is the Script's text), voice track, TTS
+
+**Draft voice**:
+A free Kokoro reading of an approved Script, made on request to hear wording and timing before vidIQ credits are spent; never published.
+_Avoid_: Preview, test voiceover
+
 **Packaging**:
 The title and thumbnail chosen for a Video.
 _Avoid_: Metadata, thumbnail set

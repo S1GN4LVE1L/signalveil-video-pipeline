@@ -1,5 +1,5 @@
 {
-  "changed": "2026-12-06: #18 Breakout from Competitor videos (views / that Competitor's median) replaces vidIQ's breakout score; #5 adds vidIQ volume near the threshold and Breakout [E full marks]; earlier: Doc §B.8 weights as written; YouTube top views a fifth demand signal (spec story 6); all-unknown demand rescales the other terms to 100",
+  "changed": "2026-12-11: #7 voice block (vidIQ River, Kokoro af_heart, 28 credits per started 1,000 chars); 2026-12-06: #18 Breakout from Competitor videos (views / that Competitor's median) replaces vidIQ's breakout score; #5 adds vidIQ volume near the threshold and Breakout [E full marks]; earlier: Doc §B.8 weights as written; YouTube top views a fifth demand signal (spec story 6); all-unknown demand rescales the other terms to 100",
   "threshold": 70,
   "show_top": 5,
   "weights": {
@@ -34,5 +34,11 @@
     "coverage_jaccard": 0.4,
     "backfill_days": 7,
     "max_pages": 20
+  },
+  "voice": {
+    "vidiq_voice": "SAz9YHcvj6GT2YYXdXww",
+    "kokoro_voice": "af_heart",
+    "credits_per_1000_chars": 28,
+    "max_mp3_bytes": 2000000
   }
 }

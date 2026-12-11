@@ -16,7 +16,7 @@ Env: see lib/svdb.py; SV_CONFIG_DIR (credential files, holds youtube-api); SV_SC
 import datetime, hashlib, json, math, os, pathlib, re, subprocess, sys, urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
-from svdb import QUEUE, REPO, SHORT, STATE, TODAY, connect, fetch, write_note_section
+from svdb import QUEUE, REPO, SHORT, STATE, TODAY, connect, fetch, vidiq_balance, worker, write_note_section
 
 CFG = json.loads(pathlib.Path(os.environ.get("SV_SCORING") or REPO / "config/scoring.json").read_text())
 SCHEMA = json.loads((REPO / "schemas/opportunity.schema.json").read_text())
@@ -360,24 +360,6 @@ def refresh_coverage(db):
 # --- 3b. vidIQ demand, only where it can change the outcome
 def number(v):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 0 else None
-
-
-def worker(name, text):
-    """stdout of bin/sv-claude <name>, or None if it failed."""
-    r = subprocess.run([str(REPO / "bin/sv-claude"), name], input=text, capture_output=True, text=True)
-    if r.returncode:
-        log(f"{name} worker exited {r.returncode}: {r.stderr.strip()[:300]}")
-        return None
-    return r.stdout.strip()
-
-
-def vidiq_balance():
-    """vidIQ credits left, read by the balance worker; None when unreadable (callers fail closed)."""
-    reply = worker("balance", "balance\n")
-    if reply and re.fullmatch(r"[0-9]{1,9}", reply):
-        return int(reply)
-    log(f"vidIQ balance unreadable ({(reply or '')[:40]!r}); no more vidIQ calls this run")
-    return None
 
 
 def vidiq_measure(phrase):
