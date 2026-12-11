@@ -53,6 +53,11 @@ for j in mcp/agents/*.json; do
   if grep -q '\[\^' "$w.input-re"; then [ -s "$w.gate" ] || fail "$w takes prose but has no .gate rule"; fi
 done
 
+# #11 (ADR 0004): only the Distribution worker reads the YouTube token (youtube-auth.py writes it once); it calls no model or MCP server
+holders=$(grep -rl 'youtube-upload' . --exclude-dir={.git,.claude,node_modules,tests,docs,plans} --exclude='*.md' --exclude='.*' | sort | paste -sd' ')
+[ "$holders" = "./bin/distribute.py ./bin/youtube-auth.py" ] || fail "youtube-upload named outside bin/distribute.py and bin/youtube-auth.py: $holders"
+grep -nE 'sv-claude|worker\(|scripts import|import scripts|mcp' bin/distribute.py && fail "distribute.py calls a model or MCP server"
+
 # --- dynamic: hostile feed fixtures through the gateway with a fake claude
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/args"; cat > "%s/stdin"; echo fake-reply\n' "$t" "$t" > "$t/claude"
 chmod +x "$t/claude"
