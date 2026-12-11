@@ -104,6 +104,7 @@ grep -qi flagged <<< "$h" && fail "Founder-facing hold says flagged: $h"
 reconcile
 [ -f "$q/flagged/differ.md" ] || fail "Held Video not moved to flagged/"
 grep -qF "differ]]: Voiceover Held before Gate 2" "$VAULT/Feeds/2026-03-09.md" || fail "hold not in Attention"
+grep -qF "approved/ to confirm these words and names as heard, or to rejected/" <<< "$h" || fail "hold does not say the Founder's way on: $h"
 
 # --- 3. low-confidence words and the Script's people are Held for the Founder
 video names 'Ada Lovelace says the MCP server leaks tokens.' '["Ada Lovelace"]' '["MCP"]'; say names
@@ -166,7 +167,9 @@ p=$(grep -A1 -x -- --prompt "$t/whisper.args" | tail -1)
 # --- 8. a Video that breaks the checks stays before Gate 2, in Attention, and doesn't stop the others
 sql "INSERT INTO videos (slug, state) VALUES ('broken', 'producing'); INSERT INTO scripts (slug, script) VALUES ('broken', '{}');
      INSERT INTO voiceovers (slug, provider, voice, file) VALUES ('broken', 'kokoro', 'af_heart', '$SV_MEDIA_DIR/ok/narration.wav')"
+SV_WHISPER=$t/none SV_FASTER_WHISPER=$t/none run; grep -q "no transcriber" <<< "$(att broken)" || fail "no transcriber not in Attention"
 video after "$narration" '[]' '[]'; say after; run
+[ "$(sql "SELECT count(*) FROM attention WHERE slug = 'CHECKS-broken'")" = 1 ] || fail "checks Attention not one item kept current"
 [ "$(state broken)" = producing ] && grep -q "caption checks failed" <<< "$(att broken)" || fail "broken Video not in Attention: $(att broken)"
 [ "$(state after)" = checked ] || fail "a broken Video stopped the others"
 

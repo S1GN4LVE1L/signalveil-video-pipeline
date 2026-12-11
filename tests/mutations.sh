@@ -186,7 +186,7 @@ m $SC 'QUEUE / (row["folder"] or folder_for(row["state"]))' 'QUEUE / folder_for(
 m $SC 'QUEUE / (row["folder"] or folder_for(row["state"]))' 'QUEUE / (row["folder"] or "approved")' $ST "no folder yet: where its state belongs"
 m $SC '    rewrite_frontmatter(path, row)' '    pass' $ST "Script file frontmatter from the DB"
 m $R 'elif row["state"] == "flagged" and folder == "approved":' 'elif False:' $ST "Held Script sent back to the writer"
-m $R "SET state = 'approved', hold = NULL," "SET state = 'approved'," $ST "sent-back Script's hold cleared"
+m $R "hold = NULL, updated_at" "updated_at" $ST "sent-back Script's hold cleared"
 m $R '(row["state"] in APPROVE or row["state"] == "flagged") and folder == "rejected"' 'row["state"] in APPROVE and folder == "rejected"' $ST "Held Script rejected"
 m $R 'state = "Held" if row["state"] == "flagged" else row["state"]' 'state = row["state"]' $ST "refused move says Held"
 
@@ -310,4 +310,5 @@ m $R "
                            AND slug NOT GLOB 'CHECKS-*'" "" $KT "reconcile leaves checks Attention to check.py"
 m $R "CASE WHEN slug IN (SELECT slug FROM checks) THEN 'checked' ELSE 'approved' END" "'approved'" $KT "reconcile: a Held Voiceover accepted is checked"
 m $R "CASE WHEN slug IN (SELECT slug FROM checks) THEN 'checked' ELSE 'approved' END" "'checked'" $ST "reconcile: a Held Script still goes back"
+m $K '    if not db.execute("UPDATE attention SET message = ? WHERE slug = ? AND resolved_at IS NULL", (message, f"CHECKS-{slug}")).rowcount:' '    if not db.execute("UPDATE attention SET message = ? WHERE 0", (message,)).rowcount:' $KT "check: one open Attention item per Video, kept current"
 exit $bad

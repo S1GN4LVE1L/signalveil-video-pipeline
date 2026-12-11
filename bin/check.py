@@ -29,6 +29,12 @@ def log(msg):
     print(f"check: {msg}", file=sys.stderr)
 
 
+def attention(db, slug, message):
+    """One open item per Video, kept current, never a new one each run (reconcile runs every 15 minutes)."""
+    if not db.execute("UPDATE attention SET message = ? WHERE slug = ? AND resolved_at IS NULL", (message, f"CHECKS-{slug}")).rowcount:
+        db.execute("INSERT INTO attention (slug, message) VALUES (?, ?)", (f"CHECKS-{slug}", message))
+
+
 def prompt(terms):
     """The terms, whole, in at most 223 UTF-8 bytes: whisper.cpp keeps 223 prompt tokens, each at least one byte,
     and silently drops the start of a longer prompt."""
@@ -132,9 +138,8 @@ def check(db, row):
     if words is None:
         transcriber, words = "faster-whisper", faster_whisper(row["file"], terms)
     if words is None:
-        db.execute("INSERT OR IGNORE INTO attention (slug, message) VALUES (?, ?)", (f"CHECKS-{slug}",
-                   "no transcriber made a word list of the Voiceover (whisper.cpp, faster-whisper); "
-                   "it stays before Gate 2 and is tried again next run"))
+        attention(db, slug, "no transcriber made a word list of the Voiceover (whisper.cpp, faster-whisper); "
+                            "it stays before Gate 2 and is tried again next run")
         return
     (folder / "words.json").write_text(json.dumps(words))
     diff = differences(script["narration"], words)
@@ -145,7 +150,8 @@ def check(db, row):
     found = ([f"It differs from the Script: {listed(diff)}"] if diff else []) + \
             ([f"Low-confidence words: {listed(low)}"] if low else []) + \
             ([f"Names to confirm the spelling of: {listed(people)}"] if people else [])
-    hold = HELD + ". ".join(found) + ". Move it to approved/ to accept it, or to rejected/ to reject it." if found else None
+    hold = HELD + ". ".join(found) + (". Move it to approved/ to confirm these words and names as heard, or to rejected/ "
+                                     "to reject it (the way to make it again).") if found else None
     db.execute("UPDATE videos SET state = ?, hold = ?, updated_at = datetime('now') WHERE slug = ? AND state = 'producing'",
                ("flagged" if hold else "checked", hold, slug))
     db.execute("UPDATE attention SET resolved_at = datetime('now') WHERE slug = ? AND resolved_at IS NULL", (f"CHECKS-{slug}",))
@@ -162,8 +168,7 @@ def main():
             check(db, row)
         except Exception as e:  # one bad Video must not stop the others; it stays before Gate 2
             log(f"{row['slug']}: {e!r}")
-            db.execute("INSERT OR IGNORE INTO attention (slug, message) VALUES (?, ?)",
-                       (f"CHECKS-{row['slug']}", f"caption checks failed: {clean(repr(e))[:200]}; tried again next run"))
+            attention(db, row["slug"], f"caption checks failed: {clean(repr(e))[:200]}; tried again next run")
 
 
 if __name__ == "__main__":
