@@ -171,7 +171,7 @@ def gate2(db, slug, text):
     db.execute("UPDATE packaging SET title = ?, thumbnail = ?, publish_at = ?, updated_at = datetime('now') WHERE slug = ?",
                (title, thumbnail or "", publish_time(publish_at).strftime("%Y-%m-%d %H:%M"), slug))
     db.execute("DELETE FROM uploads WHERE slug = ? AND video_id IS NULL", (slug,))
-    db.execute("UPDATE videos SET state = 'gate2_approved', hold = NULL, updated_at = datetime('now') WHERE slug = ?", (slug,))
+    db.execute("UPDATE videos SET hold = NULL, state = 'gate2_approved', updated_at = datetime('now') WHERE slug = ?", (slug,))
 
 
 def rejection_reason(text):
