@@ -2,7 +2,7 @@
 """Fake Google OAuth and YouTube upload endpoint for distribute_test.sh. Usage: fake_youtube.py <dir>.
 Listens on 127.0.0.1 (port written to <dir>/port). Every request is logged as one JSON line to <dir>/http.log.
 Switch files in <dir>, each used once: interrupt (the next upload keeps 1000 bytes and answers 503), expire (the next status
-query answers 404), elsewhere (the next session's Location names host localhost), slow (the next session answer waits 1 s).
+query answers 404), busy (the next status query answers 503), elsewhere (the next session's Location names host localhost), slow (the next session answer waits 1 s).
 Bytes received per session: <dir>/received-<n>."""
 import http.server, json, pathlib, sys, threading, time, urllib.parse
 
@@ -71,6 +71,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if r.startswith("bytes */"):
                 if take("expire"):
                     return self.reply(404)
+                if take("busy"):
+                    return self.reply(503)
                 if s["done"]:
                     return self.reply(200, s["done"])
                 return self.reply(308, headers=[("Range", f"bytes=0-{len(s['got']) - 1}")] if s["got"] else [])

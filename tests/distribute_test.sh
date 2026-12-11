@@ -101,14 +101,16 @@ sed -i 's/^title: .*/title: "Better <title>"/' "$q/ready/c.md"; mv "$q/ready/c.m
 [ -f "$q/flagged/c.md" ] && grep -qF 'Better <title>' "$q/flagged/c.md" || fail "Held file moved or its edit changed"
 grep -qi flagged <<< "$(hold c)" && fail "Founder-facing hold says flagged"
 long=$(printf 'x%.0s' $(seq 101))
+head -c 2200000 /dev/urandom > "$SV_MEDIA_DIR/c/big.png"
 for edit in "s/^title: .*/title: $long/" "s/^title: .*/title: \"c: Founder title\"/; s/^thumbnail: .*/thumbnail: ..\/a\/thumbnail.jpg/" \
             "s/^thumbnail: .*/thumbnail: final.mp4/" "s/^thumbnail: .*/thumbnail: thumbnail.jpg/; s/^publish_at: .*/publish_at: 2020-01-06 17:00/" \
-            "s/^publish_at: .*/publish_at: next friday/"; do
+            "s/^publish_at: .*/publish_at: next friday/" "s/^publish_at: .*/publish_at: 2030-01-10/" \
+            "s/^publish_at: .*/publish_at: 2030-01-10 09:30/; s/^thumbnail: .*/thumbnail: big.png/"; do
   sed -i "$edit" "$q/flagged/c.md"; mv "$q/flagged/c.md" "$q/approved/"; reconcile
   [ "$(state c)" = flagged ] || fail "bad edit ($edit) not Held: $(state c)"
 done
-grep -qF "publish_at" <<< "$(hold c)" || fail "hold does not name the bad key: $(hold c)"
-sed -i "s/^publish_at: .*/publish_at: 2030-01-10T09:30/" "$q/flagged/c.md"; mv "$q/flagged/c.md" "$q/approved/"; reconcile
+grep -qF "thumbnail" <<< "$(hold c)" || fail "hold does not name the bad key: $(hold c)"
+sed -i "s/^publish_at: .*/publish_at: 2030-01-10T09:30/; s/^thumbnail: .*/thumbnail: thumbnail.jpg/" "$q/flagged/c.md"; mv "$q/flagged/c.md" "$q/approved/"; reconcile
 [ "$(state c)" = gate2_approved ] && [ -z "$(hold c)" ] || fail "fixed edits not approved: $(state c) $(hold c)"
 [ "$(sql "SELECT title || '|' || thumbnail || '|' || publish_at FROM packaging WHERE slug = 'c'")" = "c: Founder title|thumbnail.jpg|2030-01-10 09:30" ] \
   || fail "Founder's edits not in packaging: $(sql "SELECT * FROM packaging WHERE slug = 'c'")"
@@ -117,7 +119,8 @@ sed -i 's/^title: .*/title: Changed after Gate 2/' "$q/approved/c.md"; reconcile
 [ "$(sql "SELECT title FROM packaging WHERE slug = 'c'")" = "c: tampered" ] || fail "a file edit after Gate 2 was read"
 sql "UPDATE packaging SET title = 'c: Founder title' WHERE slug = 'c'"
 # moved to approved/ before its draft: Held; moved again it goes back to Gate 2 and gets one
-video d; mv "$q/ready/d.md" "$q/approved/"; reconcile
+video d; sed -i 's/^opp_id: o-d$/opp_id: o-d\nthumbnail:\npublish_at: 2030-01-09 17:00/' "$q/ready/d.md"
+mv "$q/ready/d.md" "$q/approved/"; reconcile
 [ "$(state d)" = flagged ] || fail "Gate 2 passed with no Packaging: $(state d)"
 mv "$q/flagged/d.md" "$q/approved/"; reconcile
 [ "$(state d)" = gate2_pending ] || fail "Held with no Packaging not back at Gate 2: $(state d)"
@@ -129,6 +132,10 @@ distribute && fail "distribute.py ran with a group-readable token"
 [ ! -s "$log" ] || fail "a request was made with a group-readable token: $(cat "$log")"
 [ "$(state a)" = gate2_approved ] || fail "state changed with no token"
 grep -qF "mode 600" <<< "$(att a)" || fail "refused token not in Attention: $(att a)"
+# an item of a Video no longer waiting to be sent is resolved
+sql "UPDATE videos SET state = 'rejected' WHERE slug = 'c'"; distribute || true
+[ -z "$(att c)" ] || fail "Attention of a rejected Video left open: $(att c)"
+sql "UPDATE videos SET state = 'gate2_approved' WHERE slug = 'c'"
 chmod 600 "$SV_CONFIG_DIR/youtube-upload"
 
 # --- 4. one session per approved Video: private, publishAt, not for kids, synthetic media, sources and AI line; then
@@ -163,7 +170,10 @@ sql "UPDATE videos SET state = 'gate2_approved' WHERE slug = 'a'"; distribute
 # --- 5. an interrupted send is tried again next run and resumes after the bytes YouTube has, with no second insert
 video r; gate2; mv "$q/ready/r.md" "$q/approved/"; reconcile
 touch "$t/srv/interrupt"; distribute || true
+reconcile  # leaves the item to distribute.py
 [ "$(state r)" = gate2_approved ] && [ -n "$(att r)" ] || fail "interrupted send not in Attention: $(state r) $(att r)"
+touch "$t/srv/busy"; distribute || fail "a 5xx from YouTube failed the run"
+[ "$(state r)" = gate2_approved ] && [ "$(att r | wc -l)" = 1 ] || fail "a 5xx is not one Attention item, tried next run: $(state r) $(att r)"
 distribute || { cat "$t/err"; fail "resume failed"; }
 [ "$(state r)" = scheduled ] && [ "$(inserts r)" = 1 ] || fail "not resumed with one insert: $(state r), $(inserts r)"
 id=$(sql "SELECT video_id FROM uploads WHERE slug = 'r'")
@@ -210,7 +220,8 @@ distribute & d1=$!; sleep 0.3; distribute || true; wait $d1 || true
 printf '{"installed": {"client_id": "cid", "client_secret": "csecret"}}' > "$SV_CONFIG_DIR/youtube-client.json"
 chmod 644 "$SV_CONFIG_DIR/youtube-client.json"
 (cd "$repo" && timeout 5 bin/youtube-auth.py) > "$t/auth.out" 2>&1 && fail "youtube-auth.py ran with a readable client file"
-chmod 600 "$SV_CONFIG_DIR/youtube-client.json"; rm "$SV_CONFIG_DIR/youtube-upload"
+grep -q 'accounts.google.com' "$t/auth.out" && fail "youtube-auth.py asked for sign-in with a readable client file"
+chmod 600 "$SV_CONFIG_DIR/youtube-client.json"; chmod 644 "$SV_CONFIG_DIR/youtube-upload"  # rewritten, and made 600
 (cd "$repo" && timeout 20 bin/youtube-auth.py) > "$t/auth.out" 2>&1 & auth=$!
 for _ in $(seq 50); do grep -q 'https://accounts.google.com' "$t/auth.out" && break; sleep 0.1; done
 url=$(grep -o 'https://accounts.google.com[^ ]*' "$t/auth.out")

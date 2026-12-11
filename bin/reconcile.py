@@ -125,18 +125,16 @@ def frontmatter_value(text, key):
 
 
 def title_errors(title):
-    if title is None or not 1 <= len(title) <= 100 or re.search(r"[<>\x00-\x1f\x7f]", title) or not title.strip():
+    if title is None or not 1 <= len(title) <= 100 or re.search(r"[<>]", title) or not title.strip():
         return ["title must be 1 to 100 characters with no < or >"]
     return []
 
 
 def packaging_errors(slug, title, thumbnail, publish_at):
     """What is wrong with a Video's Packaging, in the Founder's words: YouTube's title rules, one of the Video's own
-    images within thumbnails.set's limits ('' lets YouTube pick a frame), a local time still to come."""
+    images within thumbnails.set's limits (none lets YouTube pick a frame), a local time still to come."""
     errs = title_errors(title)
-    if thumbnail is None:
-        errs.append("thumbnail is missing (leave it empty to let YouTube pick a frame)")
-    elif thumbnail:
+    if thumbnail:  # empty or missing: YouTube picks a frame
         folder = (MEDIA / slug).resolve()
         f = (folder / thumbnail).resolve()
         if not (f.is_relative_to(folder) and f.suffix.lower() in (".jpg", ".jpeg", ".png") and f.is_file()
@@ -171,7 +169,7 @@ def gate2(db, slug, text):
         db.execute("UPDATE videos SET state = 'flagged', hold = ?, updated_at = datetime('now') WHERE slug = ?", (hold, slug))
         return
     db.execute("UPDATE packaging SET title = ?, thumbnail = ?, publish_at = ?, updated_at = datetime('now') WHERE slug = ?",
-               (title, thumbnail, publish_time(publish_at).strftime("%Y-%m-%d %H:%M"), slug))
+               (title, thumbnail or "", publish_time(publish_at).strftime("%Y-%m-%d %H:%M"), slug))
     db.execute("DELETE FROM uploads WHERE slug = ? AND video_id IS NULL", (slug,))
     db.execute("UPDATE videos SET state = 'gate2_approved', hold = NULL, updated_at = datetime('now') WHERE slug = ?", (slug,))
 
