@@ -441,10 +441,10 @@ fi' $GT "install-timers: --list installs nothing"
 m systemd/sv-advance.timer 'OnCalendar=*-*-* 23:00' '' $GT "advance timer runs at 23:00"
 m systemd/sv-nightly.service 'ExecStart=@REPO@/bin/stage.sh nightly.py' 'ExecStart=@REPO@/bin/nightly.py' $GT "nightly runs through stage.sh"
 m systemd/sv-opportunities.service 'ExecStart=@REPO@/bin/stage.sh feed-opportunities.sh' 'ExecStart=@REPO@/bin/feed-opportunities.sh' $GT "Opportunities run through stage.sh"
-exit $bad
 
 # --- wait-ci.sh
 m bin/wait-ci.sh 'gh run list --commit "$sha"' 'gh run list' tests/wait_ci_test.sh "wait-ci: runs listed by commit"
 m bin/wait-ci.sh 'exec gh run watch "$id" --exit-status' 'exec gh run watch "$id"' tests/wait_ci_test.sh "wait-ci: run's result is the exit code"
 m bin/wait-ci.sh '[ -z "$id" ] || exec' '[ -n "$id" ] || exec' tests/wait_ci_test.sh "wait-ci: retries until the run appears"
 m bin/wait-ci.sh 'exit 1' 'exit 0' tests/wait_ci_test.sh "wait-ci: no run fails"
+exit $bad
