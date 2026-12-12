@@ -459,4 +459,7 @@ m $F '({u})" for u in cluster_sources(db, row["opp_id"]))' '({u})" for u in rec[
 
 # --- mutations.sh itself
 m $I "grep '^m ' || true" "grep '^xm ' || true" $I 'mutations.sh: no check after exit $bad'
+
+# --- #42 the writer cites every Claim
+m prompts/script.md '`claims`: every Claim,' '`claims`: each Claim the narration states,' $I "writer told to cite every Claim"
 exit $bad
