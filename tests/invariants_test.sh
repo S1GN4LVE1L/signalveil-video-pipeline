@@ -18,6 +18,8 @@ late_m() { sed -n '/^exit \$bad$/,$p' "$1" | grep '^m ' || true; }
 printf 'm a b c d e\nexit $bad\nm f g h i j\n' > "$t/mutations.sh"
 [ -n "$(late_m "$t/mutations.sh")" ] || fail "late_m missed a mutation check after exit \$bad"
 [ -z "$(late_m tests/mutations.sh)" ] || fail "mutation checks after exit \$bad never run: $(late_m tests/mutations.sh)"
+# the writer is told to cite every Claim, as scripts.py script_errors() requires (#42)
+grep -qF '`claims`: every Claim' prompts/script.md || fail "prompts/script.md lets the writer skip a Claim scripts.py requires"
 grep -l 'feed_items' mcp/agents/* && fail "a tool-holding worker's files mention <feed_items>"
 for w in opportunities script judge; do  # read feed or source text: tool-less, so no agent files
   ls mcp/agents/$w.* 2>/dev/null && fail "$w reads feed or source text but has mcp/agents files"
