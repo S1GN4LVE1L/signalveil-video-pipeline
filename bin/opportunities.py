@@ -363,7 +363,7 @@ def breakdown(db, row):
     urls = source_urls(rec)
     domains = {domain(u) for u in urls}
     primary = sorted({domain(u) for u in urls} & set(PRIMARY_HOSTS))
-    proof = int(len(domains) >= 2 and (primary or not rec["is_release_claim"]))
+    proof = int(len(domains) >= 2 and bool(primary or not rec["is_release_claim"]))
     nov, closest = novelty(db, row)
     parts = {
         "pillar_fit": {"value": rec["pillar_fit"], "points": w["pillar_fit"] * rec["pillar_fit"] / 10},
@@ -413,7 +413,9 @@ def pending_file(row):
 def show(db):
     shown_today = "SELECT o.*, v.slug FROM opportunities o JOIN videos v ON v.opp_id = o.opp_id WHERE o.first_seen = ? ORDER BY o.score DESC"
     room = CFG["show_top"] - len(db.execute(shown_today, (TODAY,)).fetchall())
-    candidates = db.execute("""SELECT * FROM opportunities o WHERE first_seen = ? AND score >= ? AND NOT EXISTS
+    # proof 1 = sources on 2+ domains (a release: one on a primary host), what Gate 1's rules() asks of a Script (#35)
+    candidates = db.execute("""SELECT * FROM opportunities o WHERE first_seen = ? AND score >= ?
+        AND json_extract(o.score_breakdown, '$.proof.value') = 1 AND NOT EXISTS
         (SELECT 1 FROM videos v JOIN opportunities o2 ON o2.opp_id = v.opp_id WHERE o2.cluster_id = o.cluster_id)
         ORDER BY score DESC""", (TODAY, CFG["threshold"])).fetchall()
     clusters = set()
@@ -439,7 +441,7 @@ def show(db):
         seen_by = f" · Competitor coverage: {len(covered)} Competitor video{'s' * (len(covered) > 1)}" if covered else ""
         out.append(f"{n}. **{row['score']:.0f}** [[{row['slug']}]] {clean(rec['working_title'])} · {links}{seen_by}")
     if not shown:
-        out.append(f"- none scored {CFG['threshold']} or more today")
+        out.append(f"- none scored {CFG['threshold']} or more with sources on 2+ domains today")
     write_note_section("opportunities", out)
 
 

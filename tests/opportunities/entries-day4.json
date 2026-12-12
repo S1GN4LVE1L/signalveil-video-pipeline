@@ -40,5 +40,12 @@
   "title": "Coding agents hijacked",
   "url": "https://aiweekly.example.com/agents-hijack",
   "excerpt": "Same."
+ },
+ {
+  "id": 407,
+  "feed": "Dev News",
+  "title": "Passkeys arrive in developer tools",
+  "url": "https://passkeys-report.example.net/devtools",
+  "excerpt": "Second report of the passkeys change."
  }
 ]

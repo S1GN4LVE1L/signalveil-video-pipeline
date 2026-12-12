@@ -28,6 +28,20 @@
   "excerpt": "A firewall for agent tool calls."
  },
  {
+  "id": 110,
+  "feed": "Agent Builders",
+  "title": "AgentGuard 1.0 hands-on",
+  "url": "https://blog.example.com/agentguard-review",
+  "excerpt": "Trying the new agent firewall."
+ },
+ {
+  "id": 111,
+  "feed": "Vendor Advisories",
+  "title": "Single-source advisory for an agent SDK",
+  "url": "https://vendor.example.com/advisory-7",
+  "excerpt": "Only the vendor reports it."
+ },
+ {
   "id": 104,
   "feed": "Celebrity",
   "title": "Celebrity diet secrets",

@@ -65,7 +65,8 @@
  },
  {
   "entry_ids": [
-   103
+   103,
+   110
   ],
   "working_title": "AgentGuard 1.0 released: a firewall for agent tool calls",
   "pillar": "A_builds",
@@ -79,13 +80,41 @@
   ],
   "is_release_claim": true,
   "source_urls": [
-   "https://github.com/acme/agentguard/releases/tag/v1.0"
+   "https://github.com/acme/agentguard/releases/tag/v1.0",
+   "https://blog.example.com/agentguard-review"
   ],
   "search_queries": [
    "agentguard firewall"
   ],
   "format_hint": "build_walkthrough",
   "security_angle": "Harden the file server.",
+  "risk_flags": [
+   "none"
+  ]
+ },
+ {
+  "entry_ids": [
+   111
+  ],
+  "working_title": "Single-source advisory: agent SDK token handling",
+  "pillar": "A_builds",
+  "pillar_fit": 10,
+  "visual_potential": 9,
+  "claims": [
+   {
+    "text": "The vendor reports a token handling flaw",
+    "entry_id": 111
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://vendor.example.com/advisory-7"
+  ],
+  "search_queries": [
+   "vendor sdk token advisory"
+  ],
+  "format_hint": "build_walkthrough",
+  "security_angle": "Rotate the tokens.",
   "risk_flags": [
    "none"
   ]

@@ -1,12 +1,13 @@
 [
  {
   "entry_ids": [
-   401
+   401,
+   407
   ],
   "working_title": "Passkeys replace passwords in developer tools",
   "pillar": "A_builds",
-  "pillar_fit": 8,
-  "visual_potential": 8,
+  "pillar_fit": 6,
+  "visual_potential": 6,
   "claims": [
    {
     "text": "Developer tools now accept passkeys for sign-in",
@@ -15,7 +16,8 @@
   ],
   "is_release_claim": false,
   "source_urls": [
-   "https://passkeys.example.com/devtools"
+   "https://passkeys.example.com/devtools",
+   "https://passkeys-report.example.net/devtools"
   ],
   "search_queries": [
    "passkeys for developers"
