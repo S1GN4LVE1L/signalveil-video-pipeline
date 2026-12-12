@@ -447,4 +447,7 @@ m bin/wait-ci.sh 'gh run list --commit "$sha"' 'gh run list' tests/wait_ci_test.
 m bin/wait-ci.sh 'exec gh run watch "$id" --exit-status' 'exec gh run watch "$id"' tests/wait_ci_test.sh "wait-ci: run's result is the exit code"
 m bin/wait-ci.sh '[ -z "$id" ] || exec' '[ -n "$id" ] || exec' tests/wait_ci_test.sh "wait-ci: retries until the run appears"
 m bin/wait-ci.sh 'exit 1' 'exit 0' tests/wait_ci_test.sh "wait-ci: no run fails"
+
+# --- mutations.sh itself
+m $I "grep '^m ' || true" "grep '^xm ' || true" $I 'mutations.sh: no check after exit $bad'
 exit $bad
