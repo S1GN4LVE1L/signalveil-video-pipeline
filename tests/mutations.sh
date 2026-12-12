@@ -34,7 +34,7 @@ m $F 'if not points:
         return 0' $T "hn null"
 m $F 'joined = best[0] >= CFG["same_cluster_jaccard"]' 'joined = False' $T clustering
 m $F ' or row["cluster_id"] in clusters' '' $T "one per cluster"
-m $F 'AND score >= ? AND NOT' 'AND score >= ? - 100 AND NOT' $T threshold
+m $F 'first_seen = ? AND score >= ?' 'first_seen = ? AND score >= ? - 100' $T threshold
 m $F 'WHERE o2.cluster_id = o.cluster_id)' 'WHERE 0)' $T "no re-propose"
 m $L 're.sub(r"\s+", " ", str(text))' 'str(text)' $T "newline strip"
 m $F 're.sub(r"[^a-z0-9]+", "-", rec["working_title"].lower())' 'rec["working_title"].lower()' $T slug
@@ -54,6 +54,8 @@ m $F ' · {links}{seen_by}")' ' · {rec["pillar"]} · {links}{seen_by}")' $T "no
 m $F 'json.loads(row["score_breakdown"] or "{}").get("cluster")' 'None' $T "cluster provenance kept"
 m $F 'f", release claim, primary: {primary or '"'"'none'"'"'}"' '", release claim"' $T "proof provenance"
 m $F 'if o != row["opp_id"] and not (c == row["cluster_id"] and seen == TODAY)]' 'if o != row["opp_id"]]' $T "novelty own cluster"
+m $F "proof.value') = 1 AND NOT" "proof.value') >= 0 AND NOT" $T "#35: an Opportunity on one source domain is not shown"
+m $F 'and bool(primary or not' 'and (primary or not' $T "proof: a release on 2+ domains with a primary source scores"
 
 # --- #5 vidIQ demand and Competitor watch
 m $F 'if provisional < v["min_score"]:' 'if False:' $T "min score gate"

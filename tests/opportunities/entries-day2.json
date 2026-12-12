@@ -21,11 +21,46 @@
   "excerpt": "Same story from another feed."
  },
  {
+  "id": 114,
+  "feed": "MCP Notes",
+  "title": "MCP file servers read outside their root",
+  "url": "https://mcp-notes.example.dev/file-read",
+  "excerpt": "Another write-up."
+ },
+ {
   "id": 103,
   "feed": "GitHub Trending",
   "title": "AgentGuard 1.0",
   "url": "https://github.com/acme/agentguard/releases/tag/v1.0",
   "excerpt": "A firewall for agent tool calls."
+ },
+ {
+  "id": 110,
+  "feed": "Agent Builders",
+  "title": "AgentGuard 1.0 hands-on",
+  "url": "https://blog.example.com/agentguard-review",
+  "excerpt": "Trying the new agent firewall."
+ },
+ {
+  "id": 111,
+  "feed": "Vendor Advisories",
+  "title": "Single-source advisory for an agent SDK",
+  "url": "https://vendor.example.com/advisory-7",
+  "excerpt": "Only the vendor reports it."
+ },
+ {
+  "id": 112,
+  "feed": "Minor Notes",
+  "title": "A small config tweak",
+  "url": "https://minor-a.example.net/tweak",
+  "excerpt": "Small."
+ },
+ {
+  "id": 113,
+  "feed": "Minor Notes 2",
+  "title": "The same small config tweak",
+  "url": "https://minor.example.io/tweak",
+  "excerpt": "Also small."
  },
  {
   "id": 104,
