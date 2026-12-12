@@ -142,6 +142,15 @@ grep -q '^state: gate1_approved$' "$q/approved/good.md" || fail "frontmatter not
 written_before=$(calls writer) judged_before=$(calls judge); run
 [ "$(calls writer)|$(calls judge)" = "$written_before|$judged_before" ] || fail "rerun called the model again"
 
+# --- #40: the writer may cite an earlier member of the Cluster, and Gate 1's rules count that source
+with_sources() { python3 -c 'import json, sys; o = json.loads(sys.argv[1]); o["source_urls"] = sys.argv[2:]; print(json.dumps(o))' "$rec" "$@"; }
+sql "INSERT INTO opportunities (opp_id, cluster_id, record, state, first_seen, updated_at)
+     VALUES ('opp-mate', 'c40', '$(with_sources https://github.com/acme/mcp/releases)', 'Scored', '2026-03-08', '2026-03-08')"
+picked cl "$(with_sources https://sec.example.com/mcp-leak)"; sql "UPDATE opportunities SET cluster_id = 'c40' WHERE opp_id = 'opp-cl'"
+reply script.json "$good_script"; reply judge.json "$(verdicts supported "$q2")"; run
+[ "$(state cl)" = judged ] || fail "a Script citing its Cluster's earlier source was held: $(hold cl)"
+grep -q 'github.com/acme/mcp/releases' "$t/writer.$(calls writer)" || fail "the writer was not given its Cluster's sources"
+
 # --- contradicted, unsupported or not-found Claims hold the Script with the judge's quote
 reply script.json "$good_script"
 for v in contradicted unsupported not_found; do

@@ -1,0 +1,29 @@
+[
+ {
+  "entry_ids": [
+   501
+  ],
+  "working_title": "Agent SDK leaks API keys into debug logs",
+  "pillar": "A_builds",
+  "pillar_fit": 10,
+  "visual_potential": 9,
+  "claims": [
+   {
+    "text": "The Acme agent SDK writes API keys into its debug logs",
+    "entry_id": 501
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://alphawire.example.com/acme-sdk-keys"
+  ],
+  "search_queries": [
+   "agent sdk api keys debug logs"
+  ],
+  "format_hint": "build_walkthrough",
+  "security_angle": "Rotate the tokens.",
+  "risk_flags": [
+   "none"
+  ]
+ }
+]

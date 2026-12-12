@@ -53,7 +53,7 @@ m $F '        total *= 100 / (100 - w["demand"])' '        pass' $T "rescale unk
 m $F ' · {links}{seen_by}")' ' · {rec["pillar"]} · {links}{seen_by}")' $T "no pillar in note"
 m $F 'json.loads(row["score_breakdown"] or "{}").get("cluster")' 'None' $T "cluster provenance kept"
 m $F 'f", release claim, primary: {primary or '"'"'none'"'"'}"' '", release claim"' $T "proof provenance"
-m $F 'if o != row["opp_id"] and not (c == row["cluster_id"] and seen == TODAY)]' 'if o != row["opp_id"]]' $T "novelty own cluster"
+m $F 'if o != row["opp_id"] and c != row["cluster_id"]]' 'if o != row["opp_id"]]' $T "novelty own cluster"
 m $F "proof.value') = 1 AND NOT" "proof.value') >= 0 AND NOT" $T "#35: an Opportunity on one source domain is not shown"
 m $F 'and bool(primary or not' 'and (primary or not' $T "proof: a release on 2+ domains with a primary source scores"
 
@@ -449,6 +449,13 @@ m bin/wait-ci.sh 'gh run list --commit "$sha"' 'gh run list' tests/wait_ci_test.
 m bin/wait-ci.sh 'exec gh run watch "$id" --exit-status' 'exec gh run watch "$id"' tests/wait_ci_test.sh "wait-ci: run's result is the exit code"
 m bin/wait-ci.sh '[ -z "$id" ] || exec' '[ -n "$id" ] || exec' tests/wait_ci_test.sh "wait-ci: retries until the run appears"
 m bin/wait-ci.sh 'exit 1' 'exit 0' tests/wait_ci_test.sh "wait-ci: no run fails"
+
+# --- #40 an Opportunity cites its Cluster's sources
+m $L 'for r in (own, *mates)' 'for r in (own,)' $T "#40: proof counts the Cluster's sources"
+m $L 'for r in (own, *mates)' 'for r in (own,)' $ST "#40: Gate 1 counts the Cluster's sources"
+m $SC 'rec["source_urls"] = cluster_sources(db, row["opp_id"])' 'rec["source_urls"] = rec["source_urls"]' $ST "#40: the writer sees the Cluster's sources"
+m $F '"## Sources", *(f"- {u}" for u in cluster_sources(db, row["opp_id"]))' '"## Sources", *(f"- {u}" for u in rec["source_urls"])' $T "#40: the pending file lists the Cluster's sources"
+m $F '({u})" for u in cluster_sources(db, row["opp_id"]))' '({u})" for u in rec["source_urls"])' $T "#40: the note links the Cluster's sources"
 
 # --- mutations.sh itself
 m $I "grep '^m ' || true" "grep '^xm ' || true" $I 'mutations.sh: no check after exit $bad'

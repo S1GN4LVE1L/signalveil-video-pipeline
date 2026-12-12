@@ -16,7 +16,7 @@ Env: see lib/svdb.py; SV_CONFIG_DIR (credential files, holds youtube-api); SV_SC
 import datetime, hashlib, json, math, os, pathlib, re, subprocess, sys, urllib.parse
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
-from svdb import (PRIMARY_HOSTS, QUEUE, REPO, SHORT, STATE, TODAY, canonical, check_keywords, clean, connect, domain, fetch,
+from svdb import (PRIMARY_HOSTS, QUEUE, REPO, SHORT, STATE, TODAY, canonical, check_keywords, clean, cluster_sources, connect, domain, fetch,
                   schema_errors, vidiq_balance, worker, write_note_section)
 
 CFG = json.loads(pathlib.Path(os.environ.get("SV_SCORING") or REPO / "config/scoring.json").read_text())
@@ -147,11 +147,11 @@ def cluster(db):
 
 
 def novelty(db, row):
-    """(1 - max similarity to the last 30 days' Scored Opportunities, the closest one), not counting itself or
-    today's members of its own Cluster."""
+    """(1 - max similarity to the last 30 days' Scored Opportunities, the closest one), not counting itself or its own
+    Cluster (#40): a Cluster with a Video is never shown again, and one without was never seen."""
     mine = shingles(json.loads(row["record"]))
-    sims = [(jaccard(mine, s), o) for o, c, seen, s in recent(db, scored_only=True)
-            if o != row["opp_id"] and not (c == row["cluster_id"] and seen == TODAY)]
+    sims = [(jaccard(mine, s), o) for o, c, _, s in recent(db, scored_only=True)
+            if o != row["opp_id"] and c != row["cluster_id"]]
     sim, closest = max(sims, default=(0.0, None))
     return round(1 - sim, 3), closest
 
@@ -360,7 +360,7 @@ def breakdown(db, row):
     present = {k: s for k, s in signals.items() if s["value"] is not None and k in full}
     norm = [min(1.0, math.log10(1 + s["value"]) / math.log10(1 + full[k])) for k, s in present.items()]
     demand = sum(norm) / len(norm) if norm else None
-    urls = source_urls(rec)
+    urls = cluster_sources(db, row["opp_id"])
     domains = {domain(u) for u in urls}
     primary = sorted({domain(u) for u in urls} & set(PRIMARY_HOSTS))
     proof = int(len(domains) >= 2 and bool(primary or not rec["is_release_claim"]))
@@ -398,13 +398,13 @@ def slug_for(rec, opp_id):
     return (re.sub(r"[^a-z0-9]+", "-", rec["working_title"].lower()).strip("-")[:50].strip("-") or "opportunity") + "-" + opp_id[:6]
 
 
-def pending_file(row):
+def pending_file(db, row):
     rec, parts = json.loads(row["record"]), json.loads(row["score_breakdown"])
     lines = ["---", f"title: {json.dumps(clean(rec['working_title']))}", f"opp_id: {row['opp_id']}", f"score: {row['score']}", "state: proposed", "---",
              f"# {clean(rec['working_title'])}", "",
              f"Opportunity score {row['score']}: " + ", ".join(f"{k.replace('_', ' ')} {round(p['points'], 1)}" for k, p in parts.items() if isinstance(p, dict) and "points" in p), "",
              "## Claims", *(f"- {clean(c['text'])}" for c in rec["claims"]), "",
-             "## Sources", *(f"- {u}" for u in rec["source_urls"]), "",
+             "## Sources", *(f"- {u}" for u in cluster_sources(db, row["opp_id"])), "",
              f"Security angle: {clean(rec['security_angle'])}", "",
              "Move this file to approved/ to pick it, or to rejected/ to reject it (add a one-word `reason:` line if you like).", ""]
     return "\n".join(lines)
@@ -431,12 +431,12 @@ def show(db):
         if not list(QUEUE.glob(f"*/{row['slug']}.md")):
             f = QUEUE / "pending" / f"{row['slug']}.md"
             f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(pending_file(row))
+            f.write_text(pending_file(db, row))
     shown = db.execute(shown_today, (TODAY,)).fetchall()
     out = ["## Opportunities", ""]
     for n, row in enumerate(shown, 1):
         rec = json.loads(row["record"])
-        links = ", ".join(f"[{urllib.parse.urlsplit(u).hostname}]({u})" for u in rec["source_urls"])
+        links = ", ".join(f"[{urllib.parse.urlsplit(u).hostname}]({u})" for u in cluster_sources(db, row["opp_id"]))
         covered = (json.loads(row["demand_signals"] or "{}").get("competitor_coverage") or {}).get("value")
         seen_by = f" · Competitor coverage: {len(covered)} Competitor video{'s' * (len(covered) > 1)}" if covered else ""
         out.append(f"{n}. **{row['score']:.0f}** [[{row['slug']}]] {clean(rec['working_title'])} · {links}{seen_by}")
