@@ -355,6 +355,20 @@ mkdir -m 700 "$t/cfg6" "$t/cfg6/competitors.txt"; cp -p "$SV_CONFIG_DIR/youtube-
 grep -q 'competitor watch failed' "$t/err" || fail "competitor watch failure not reported"
 [ "$(sqlite3 "$t/state6/opportunities.db" "SELECT count(*) FROM opportunities WHERE score IS NOT NULL")" -gt 0 ] || fail "scoring skipped after a competitor watch failure"
 
+# --- #40: a story on one domain yesterday and on another today is shown today, citing both
+(export SV_STATE_DIR=$t/state10 VAULT=$t/vault10; mkdir -p "$SV_STATE_DIR/entries"
+ day 5 2026-04-01
+ [ "$(opp 'Agent SDK leaks' 'score >= 70')" = 1 ] || fail "fixture: the day-5 story should score 70 or more"
+ [ "$(sql 'SELECT count(*) FROM videos')" = 0 ] || fail "a story on one domain was shown"
+ day 6 2026-04-02
+ o=$(sql "SELECT opp_id FROM opportunities WHERE first_seen = '2026-04-02'")
+ [ "$(sql 'SELECT count(DISTINCT cluster_id) FROM opportunities')" = 1 ] || fail "fixture: both days should be one Cluster"
+ [ "$(sql "SELECT json_extract(score_breakdown, '$.proof.value') FROM opportunities WHERE opp_id = '$o'")" = 1 ] || fail "the Cluster's sources not counted in proof"
+ [ "$(sql "SELECT json_extract(score_breakdown, '$.novelty.value') FROM opportunities WHERE opp_id = '$o'")" = 1.0 ] || fail "novelty lowered by an unshown member of its own Cluster"
+ slug=$(sql "SELECT slug FROM videos WHERE opp_id = '$o'"); [ -n "$slug" ] || fail "a story on 2 domains over 2 days not shown"
+ { grep -q alphawire "$VAULT/VideoQueue/pending/$slug.md" && grep -q betadesk "$VAULT/VideoQueue/pending/$slug.md"; } || fail "pending file does not list the Cluster's sources"
+ grep -q alphawire "$VAULT/Feeds/2026-04-02.md" || fail "the note does not link the Cluster's sources") || exit 1
+
 # a group/other-readable credential file stops the run before any model call
 chmod 644 "$SV_CONFIG_DIR/youtube-api"; calls=$(cat "$t/calls"); : > "$t/http.log"
 "$repo/bin/feed-opportunities.sh" > /dev/null 2>&1 && fail "ran with a 644 credential file"

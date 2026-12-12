@@ -1,6 +1,6 @@
 """Paths, DB, daily-note, URL, text and schema-check helpers shared by bin/ scripts.
 Env: VAULT, SV_STATE_DIR (holds opportunities.db), SV_MEDIA_DIR (media per Video slug), SV_TODAY (YYYY-MM-DD)."""
-import codecs, datetime, ipaddress, math, os, pathlib, re, socket, sqlite3, subprocess, sys, urllib.parse
+import codecs, datetime, ipaddress, json, math, os, pathlib, re, socket, sqlite3, subprocess, sys, urllib.parse
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 VAULT = pathlib.Path(os.environ.get("VAULT", pathlib.Path.home() / "Documents/Vault"))
@@ -114,6 +114,14 @@ def canonical(url):
         return None
     query = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=True) if not k.lower().startswith("utm_")])
     return urllib.parse.urlunsplit((u.scheme.lower(), host, u.path.rstrip("/"), query, ""))
+
+
+def cluster_sources(db, opp_id):
+    """An Opportunity's source URLs (#40): its own, then the rest of its Cluster's. Scoring, the Pick and Gate 1 all read
+    this list."""
+    own = db.execute("SELECT cluster_id, record FROM opportunities WHERE opp_id = ?", (opp_id,)).fetchone()
+    mates = db.execute("SELECT record FROM opportunities WHERE cluster_id = ? ORDER BY first_seen, opp_id", (own["cluster_id"],)).fetchall()
+    return list(dict.fromkeys(u for r in (own, *mates) for u in json.loads(r["record"])["source_urls"]))
 
 
 def domain(url):

@@ -21,7 +21,7 @@ import html, json, pathlib, re, subprocess, sys, urllib.parse
 sys.dont_write_bytecode = True  # importing bin/reconcile.py must leave no __pycache__ in bin/
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from svdb import PRIMARY_HOSTS, QUEUE, REPO, check_keywords, clean, connect, domain, fetch, public_ip, schema_errors
+from svdb import PRIMARY_HOSTS, QUEUE, REPO, check_keywords, clean, cluster_sources, connect, domain, fetch, public_ip, schema_errors
 from reconcile import folder_for, rewrite_frontmatter
 from shotlist import HF, TEMPLATES, higgsfield_share, renderer, shot_errors
 
@@ -223,10 +223,11 @@ STEPS = (
 
 def advance(db, state, done, step, store, failed):
     """Runs step(record, Script) for each Video in state, stores its result and moves it to done, or Holds it."""
-    for row in db.execute("""SELECT v.slug, o.record, s.script FROM videos v JOIN opportunities o USING (opp_id)
+    for row in db.execute("""SELECT v.slug, v.opp_id, o.record, s.script FROM videos v JOIN opportunities o USING (opp_id)
                              LEFT JOIN scripts s USING (slug) WHERE v.state = ?""", (state,)).fetchall():
         slug, rec = row["slug"], json.loads(row["record"])
         try:
+            rec["source_urls"] = cluster_sources(db, row["opp_id"])  # #40: the writer, its check and Gate 1 see the Cluster's sources
             out, hold = step(rec, json.loads(row["script"] or "null"))
         except Exception as e:  # one bad Video (a broken record, a page that isn't UTF-8) must not stop the others
             log(f"{slug}: {step.__name__} failed: {e!r}")

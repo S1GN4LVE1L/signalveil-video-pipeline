@@ -1,0 +1,9 @@
+[
+ {
+  "id": 601,
+  "feed": "Beta Desk",
+  "title": "Agent SDK leaks API keys into debug logs, vendor confirms",
+  "url": "https://betadesk.example.org/acme-sdk-keys",
+  "excerpt": "The Acme agent SDK writes API keys into its debug logs."
+ }
+]
