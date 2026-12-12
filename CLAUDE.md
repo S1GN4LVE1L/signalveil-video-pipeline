@@ -25,7 +25,7 @@ Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents
 - Paths come from env: `VAULT`, `SV_STATE_DIR` (holds `opportunities.db`), `SV_MEDIA_DIR` (media per Video slug, on the second drive; only Markdown goes in the Vault), `SV_TODAY`, `SV_NOTIFY`, so tests run on a throwaway Vault, DB and media folder.
 - One branch and PR per issue (`issue-N-<slug>`, body says `Closes #N`), merged with a merge commit.
 - GitHub: the repo is `S1GN4LVE1L/signalveil-video-pipeline`; keep `gh auth switch -u S1GN4LVE1L` active (Actions on `nilhemdot` are billing-locked).
-- After a push, wait on the run for that commit (`gh run list --commit <sha>`), not the latest run listed.
+- After a push, `bin/wait-ci.sh <sha>` waits on the run for that commit (not the latest run listed) and exits with its result.
 - `bin/feed-opportunities.sh` needs `$SV_STATE_DIR/entries/<date>.json` (written by rss-signalveil's `feed-digest.sh`) and `$SV_CONFIG_DIR/youtube-api` (mode 600); scoring weights and caps live in `config/scoring.json` (`SV_SCORING` overrides).
 - Any URL from a feed or a model reply goes through `svdb.public_ip(url)` and `fetch(url, pin=ip)` (SSRF guard: public addresses, port 443, curl pinned); tests set `SV_RESOLVE` (`host=ip`, `*=ip`) as their DNS.
 - vidIQ spend: reserve credits in `api_calls` (`api='vidiq_credits'`, the shared 60/day ledger) before each call; read the balance with the `balance` worker (input `balance`, fail closed).
