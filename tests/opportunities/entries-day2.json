@@ -42,6 +42,20 @@
   "excerpt": "Only the vendor reports it."
  },
  {
+  "id": 112,
+  "feed": "Minor Notes",
+  "title": "A small config tweak",
+  "url": "https://minor-a.example.net/tweak",
+  "excerpt": "Small."
+ },
+ {
+  "id": 113,
+  "feed": "Minor Notes 2",
+  "title": "The same small config tweak",
+  "url": "https://minor.example.io/tweak",
+  "excerpt": "Also small."
+ },
+ {
   "id": 104,
   "feed": "Celebrity",
   "title": "Celebrity diet secrets",

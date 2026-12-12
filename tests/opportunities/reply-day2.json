@@ -121,6 +121,35 @@
  },
  {
   "entry_ids": [
+   112,
+   113
+  ],
+  "working_title": "Two-source minor config tweak",
+  "pillar": "A_builds",
+  "pillar_fit": 2,
+  "visual_potential": 2,
+  "claims": [
+   {
+    "text": "A config default changed",
+    "entry_id": 112
+   }
+  ],
+  "is_release_claim": false,
+  "source_urls": [
+   "https://minor-a.example.net/tweak",
+   "https://minor.example.io/tweak"
+  ],
+  "search_queries": [
+   "minor config tweak"
+  ],
+  "format_hint": "build_walkthrough",
+  "security_angle": "Check the default.",
+  "risk_flags": [
+   "none"
+  ]
+ },
+ {
+  "entry_ids": [
    104
   ],
   "working_title": "Celebrity diet secrets",

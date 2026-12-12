@@ -124,7 +124,7 @@ done
 [ "$(opp 'MCP leak repeat' 'count(*)')" = 0 ] || fail "story whose every URL is stored got a new row"
 [ "$(opp 'Agent sandbox' 'count(*)')" = 2 ] || fail "follow-up citing a new URL not stored"
 [ "$(opp 'Agent sandbox' 'count(DISTINCT cluster_id)')" = 1 ] || fail "follow-up sharing a stored URL not in that Cluster"
-[ "$(sql 'SELECT count(*) FROM opportunities')" = 8 ] || fail "expected 8 Opportunities after day 2, got $(sql 'SELECT count(*) FROM opportunities')"
+[ "$(sql 'SELECT count(*) FROM opportunities')" = 9 ] || fail "expected 9 Opportunities after day 2, got $(sql 'SELECT count(*) FROM opportunities')"
 opp 'Agent sandbox' "json_extract(score_breakdown, '$.cluster.joined_by')" | grep -q 'shared URL' || fail "URL join not recorded"
 opp 'MCP file servers' "json_extract(score_breakdown, '$.cluster.joined_by')" | grep -q 'similarity' || fail "similarity join not recorded"
 
@@ -164,7 +164,8 @@ slug=$(sql "SELECT slug FROM videos WHERE opp_id = '$mcp'")
 grep -q "\[\[$slug\]\]" <<< "$section" || fail "shown Opportunity not linked to its file"
 grep -q '(https://securitylab.example.com/mcp-injection)' <<< "$section" || fail "sources not linked"
 grep -q 'MCP file servers' <<< "$section" && fail "second member of a Cluster shown"
-grep -q -e 'LLM API' -e Celebrity <<< "$section" && fail "below-threshold Opportunity shown"
+grep -q -e 'LLM API' -e Celebrity -e 'Two-source minor' <<< "$section" && fail "below-threshold Opportunity shown"
+[ "$(opp 'Two-source minor' "score < 70 AND json_extract(score_breakdown, '$.proof.value') = 1")" = 1 ] || fail "fixture: Two-source minor should be below 70 on 2 domains"
 grep -q B_breaks <<< "$section" && fail "non-glossary pillar code shown to the Founder"
 [ "$(grep -n 'MCP servers' <<< "$section" | cut -d: -f1)" -lt "$(grep -n AgentGuard <<< "$section" | cut -d: -f1)" ] || fail "not ranked by score"
 [ "$(sql "SELECT count(*) FROM videos WHERE state = 'proposed'")" = 2 ] || fail "expected 2 proposed Videos"
@@ -204,7 +205,7 @@ grep -q googleapis "$t/http.log" && fail "YouTube searched past the daily cap"
 opp 'A Rust linter' "json_extract(demand_signals, '$.yt_top_views.source')" | grep -q 'daily cap' || fail "cap not given as the reason"
 # novelty compares with Scored Opportunities only: yesterday's below-threshold lookalike doesn't count
 [ "$(opp 'LLM API prices drop again this week' "json_extract(score_breakdown, '$.novelty.value')")" = 1.0 ] || fail "novelty lowered by an unscored lookalike"
-[ "$(sql "SELECT n FROM api_calls WHERE day = '2026-03-10' AND api = 'youtube_search'")" = 5 ] || fail "YouTube searches not counted"
+[ "$(sql "SELECT n FROM api_calls WHERE day = '2026-03-10' AND api = 'youtube_search'")" = 6 ] || fail "YouTube searches not counted"
 # a Cluster already shown is not proposed again, however high a new member scores
 [ "$(opp 'MCP servers leak files through prompt injection' 'count(DISTINCT cluster_id)')" = 1 ] || fail "day-3 repeat not in the earlier Cluster"
 [ "$(sql "SELECT min(score) > 70 FROM opportunities WHERE first_seen = '2026-03-11' AND cluster_id = '$(opp 'MCP file servers' cluster_id)'")" = 1 ] || fail "fixture: day-3 repeat should score over 70"
