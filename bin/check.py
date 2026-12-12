@@ -2,7 +2,7 @@
 """Caption checks: each `producing` Video's Voiceover against its Script (plan Phase 6, issue #9; plans/issue-9-caption-checks.md).
 The Voiceover is transcribed into one word list [{word, start, end, p}] at $SV_MEDIA_DIR/<slug>/words.json, with the
 Script's terms as vocabulary: by whisper.cpp (`whisper-cli -ojf -ml 1 -sow`), or by faster-whisper when whisper.cpp is
-missing, fails or gives an unusable list. Then: the heard words against the Script's narration, words heard below
+missing, fails or gives an unusable list. Then: the heard words against the Script's hook and narration, words heard below
 checks.min_p, and the Script's people (spelling). Nothing found: `checked`. Anything found: Held (`flagged`, why in
 videos.hold), which the Founder accepts (approved/: `checked`) or rejects. No transcriber: the Video stays `producing`,
 never reaching Gate 2, with Attention (CHECKS-<slug>), and the next run tries again. No model call.
@@ -12,7 +12,7 @@ import difflib, json, os, pathlib, re, shutil, subprocess, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
-from svdb import MEDIA, REPO, clean, connect
+from svdb import MEDIA, REPO, clean, connect, voice_text
 
 CFG = json.loads(pathlib.Path(os.environ.get("SV_SCORING") or REPO / "config/scoring.json").read_text())["checks"]
 HOME = pathlib.Path.home() / ".local/share/signalveil"
@@ -184,7 +184,7 @@ def check(db, row):
                             "it stays before Gate 2 and is tried again next run")
         return
     (folder / "words.json").write_text(json.dumps(words))
-    diff = differences(script["narration"], words)
+    diff = differences(voice_text(script), words)
     low = [f"{w['word']} ({w['p']:.2g})" for w in words if w["p"] < CFG["min_p"]]
     people = script.get("people", [])
     db.execute("INSERT INTO checks (slug, transcriber, words, differences, low_p, people) VALUES (?, ?, ?, ?, ?, ?)",
