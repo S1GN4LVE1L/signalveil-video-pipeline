@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 # Every guard's mutation check (CODING_STANDARDS: every guard is mutation-checked). A new guard adds its line here.
-# Run on a clean, committed tree: mutate.sh restores each file with git checkout. Exits 1 if any mutation survives.
+# Runs on HEAD in its own worktree (uncommitted changes are not tested). Exits 1 if any mutation survives.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+if [ -z "${SV_MUTATION_TREE:-}" ]; then  # mutate in a throwaway worktree at HEAD, so the working tree is never edited
+  tree=$(mktemp -d) && git worktree add -q --detach "$tree" HEAD || exit 2
+  [ ! -d video/node_modules ] || ln -s "$PWD/video/node_modules" "$tree/video/node_modules"
+  SV_MUTATION_TREE=1 bash "$tree/tests/mutations.sh"; code=$?
+  git worktree remove --force "$tree"
+  exit $code
+fi
 bad=0
 m() { bash tests/mutate.sh "$@" || bad=1; }
 T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh L=lib/svdb.py SC=bin/scripts.py ST=tests/scripts_test.sh V=bin/voice.py VT=tests/voice_test.sh A=lib/approved.py
