@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 # Every guard's mutation check (CODING_STANDARDS: every guard is mutation-checked). A new guard adds its line here.
-# Run on a clean, committed tree: mutate.sh restores each file with git checkout. Exits 1 if any mutation survives.
+# Runs on HEAD in its own worktree (uncommitted changes are not tested). Exits 1 if any mutation survives.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+if [ -z "${SV_MUTATION_TREE:-}" ]; then  # mutate in a throwaway worktree at HEAD, so the working tree is never edited
+  tree=$(mktemp -d) && git worktree add -q --detach "$tree" HEAD || exit 2
+  [ ! -d video/node_modules ] || ln -s "$PWD/video/node_modules" "$tree/video/node_modules"
+  SV_MUTATION_TREE=1 bash "$tree/tests/mutations.sh"; code=$?
+  git worktree remove --force "$tree"
+  exit $code
+fi
 bad=0
 m() { bash tests/mutate.sh "$@" || bad=1; }
 T=tests/opportunities_test.sh F=bin/opportunities.py C=bin/competitors.py S=bin/feed-opportunities.sh I=tests/invariants_test.sh R=bin/reconcile.py RT=tests/reconcile_test.sh L=lib/svdb.py SC=bin/scripts.py ST=tests/scripts_test.sh V=bin/voice.py VT=tests/voice_test.sh A=lib/approved.py
@@ -342,6 +349,62 @@ m $R " AND slug NOT GLOB 'ASSEMBLY-*'" "" $XT "reconcile leaves assembly Attenti
 m $R "WHEN slug IN (SELECT slug FROM assemblies) THEN 'gate2_pending'" "WHEN 0 THEN 'gate2_pending'" $XT "reconcile: a Held render accepted goes to Gate 2"
 m $X 'if broken := [name for name, ok in results[:3:2] if not ok]:' 'if broken := []:' $XT "assemble: wrong size or codecs is broken, never Held"
 m $X '        final.unlink()' '        pass' $XT "assemble: a broken render leaves no final.mp4"
+
+# --- #11 Gate 2 and Distribution
+G=bin/gate2.py D=bin/distribute.py Y=bin/youtube-auth.py DT=tests/distribute_test.sh
+m $G 'lambda r: schema_errors(SCHEMA, r) or title_errors(r["title"])' 'lambda r: []' $DT "gate2: drafted title checked"
+m $G '{k: script.get(k) for k in ("hook", "outline", "narration")}' 'script' $DT "gate2: title worker sees the Script only"
+m $G 'SLOT_DAYS, SLOT_TIME = (0, 2, 4), "17:00"' 'SLOT_DAYS, SLOT_TIME = (0, 1, 2, 3, 4), "17:00"' $DT "gate2: publish_at the next Mon/Wed/Fri"
+m $G '["-i", still[0]] if still else ' '' $DT "gate2: thumbnail from the plate Still"
+m $G 'AND p.slug IS NULL' '' $DT "gate2: Packaging drafted once"
+m $G 'return re.sub(r"[<>]", "", clean(record.get("working_title") or slug))[:100]' 'return slug' $DT "gate2: working title when no title is usable"
+m $G 'not in PACKAGING]' 'not in ()]' $DT "gate2: old Packaging lines replaced"
+m $R 'not 1 <= len(title) <= 100 or ' '' $DT "Gate 2: title at most 100 characters"
+m $R 're.search(r"[<>]", title)' 'False' $DT "Gate 2: no < or > in a title"
+m $R 'f.is_relative_to(folder) and ' '' $DT "Gate 2: thumbnail is one of the Video's own files"
+m $R 'f.suffix.lower() in (".jpg", ".jpeg", ".png") and ' '' $DT "Gate 2: thumbnail is a JPEG or PNG"
+m $R '
+                and f.stat().st_size <= 2 * 1024 * 1024' '' $DT "Gate 2: thumbnail at most 2 MB"
+m $R 'when is None or when <= datetime.datetime.now() + datetime.timedelta(minutes=10)' 'when is None' $DT "Gate 2: publish_at still to come"
+m $R 're.fullmatch(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?", value)' 'True' $DT "Gate 2: publish_at written YYYY-MM-DD HH:MM"
+m $R '(title, thumbnail or "", publish_time(publish_at).strftime("%Y-%m-%d %H:%M"), slug)' '(title, thumbnail or "", publish_time(publish_at).strftime("%Y-%m-%d %H:%M"), "none")' $DT "Gate 2: the Founder's edits replace the draft"
+m $R '    db.execute("DELETE FROM uploads WHERE slug = ? AND video_id IS NULL", (slug,))' '    pass' $DT "Gate 2: re-approval drops a session with no video id"
+m $R '(slug,)).fetchone()):' '(slug,)).fetchone() and 0):' $DT "Gate 2: a Video Held at Gate 2 is checked again on approval"
+m $R '    if db.execute("SELECT 1 FROM packaging WHERE slug = ?", (slug,)).fetchone():' '    if True:' $DT "Gate 2: not passed before its Packaging is drafted"
+m $R " AND slug NOT GLOB 'UPLOAD-*'" "" $DT "reconcile leaves UPLOAD- Attention to distribute.py"
+m $D '"privacyStatus": "private"' '"privacyStatus": "public"' $DT "distribute: sent private"
+m $D '"publishAt": publish_time(row["publish_at"]).astimezone().isoformat(),' '' $DT "distribute: publishAt sent"
+m $D '"selfDeclaredMadeForKids": False, ' '' $DT "distribute: not made for kids"
+m $D '"containsSyntheticMedia": True' '"containsSyntheticMedia": False' $DT "distribute: synthetic media disclosed"
+m $D ' + "\n\n" + AI_LINE' '' $DT "distribute: AI-made line in the description"
+m $D 'dict.fromkeys(c["source_url"] for c in script["claims"])' '[]' $DT "distribute: each Claim's source in the description"
+m $D '    if mode & 0o077:' '    if False:' $DT "distribute: token file must be mode 600"
+m $D '"Content-Length": str(len(body) if length is None else length)' '"X-Length": "0"' $DT "distribute: bytes sent with Content-Length, not chunked"
+m $D 'if vid is None and uri:' 'if False:' $DT "distribute: a stored session is asked how far it got"
+m $D 'offset = int(m.group(1)) + 1 if m else 0' 'offset = int(m.group(1)) if m else 0' $DT "distribute: resume after the bytes YouTube has"
+m $D '        elif status >= 500:' '        elif True:' $DT "distribute: an ended session Holds"
+m $D '        elif status >= 500:' '        elif False:' $DT "distribute: a 5xx is tried again, not Held"
+m $D 'if errs := packaging_errors(slug, row["title"], row["thumbnail"], row["publish_at"]):' 'if errs := []:' $DT "distribute: publish time checked before sending"
+m $D '    if not same_origin(uri):' '    if False:' $DT "distribute: session only on YouTube's host"
+m $D '"INSERT INTO uploads (slug, session_uri)' '"INSERT OR REPLACE INTO uploads (slug, session_uri)' $DT "distribute: one session stored per Video"
+m $D 'vid, uri, offset = row["video_id"], row["session_uri"], 0' 'vid, uri, offset = None, None, 0' $DT "distribute: a Video with a video id is never sent again"
+m $D 'db.execute("UPDATE uploads SET video_id = ? WHERE slug = ?", (vid, slug))' 'pass' $DT "distribute: video id stored"
+m $D 'if row["thumbnail"]:' 'if False:' $DT "distribute: thumbnail set"
+m $D '    resolve(db, slug)
+    log(f"{slug}: on YouTube' '    log(f"{slug}: on YouTube' $DT "distribute: Attention resolved once scheduled"
+m $D "AND slug != 'UPLOAD-auth' AND substr(slug, 8) NOT IN (SELECT slug FROM videos WHERE state = 'gate2_approved')" "AND slug != 'UPLOAD-auth' AND 0" $DT "distribute: Attention resolved once not waiting to be sent"
+m $D 'if not db.execute("UPDATE attention SET message = ? WHERE slug = ? AND resolved_at IS NULL", (message, f"UPLOAD-{slug}")).rowcount:' 'if True:' $DT "distribute: one open Attention item per Video, kept current"
+m $D " AND slug != 'UPLOAD-auth'" "" $DT "distribute: the token's item stays open while the token is refused"
+m $D '        attention(db, "auth", f"no Video is sent to YouTube: {clean(str(e))[:250]}")' '        attention(db, "a", f"no Video is sent to YouTube: {clean(str(e))[:250]}")' $DT "distribute: one UPLOAD-auth item for the token"
+m $D '    resolve(db, "auth")' '    pass' $DT "distribute: UPLOAD-auth resolved once the token works"
+m $D 'error = json.loads(body).get("error")' 'error = None' $DT "distribute: invalid_grant named"
+m $Y 'SCOPE = "https://www.googleapis.com/auth/youtube.upload"' 'SCOPE = "https://www.googleapis.com/auth/youtube"' $DT "youtube-auth: youtube.upload scope only"
+m $Y 'ok = q.get("state") == state and "code" in q' 'ok = "code" in q' $DT "youtube-auth: redirect state checked"
+m $Y '    os.fchmod(fd, 0o600)' '    pass' $DT "youtube-auth: token file made mode 600"
+m $Y ' or stat.S_IMODE(client_file.stat().st_mode) & 0o077' '' $DT "youtube-auth: client file must be mode 600"
+m $Y ', "code_verifier": verifier' '' $DT "youtube-auth: PKCE verifier sent"
+m $G 'FFMPEG = os.environ.get("SV_FFMPEG") or "/usr/bin/ffmpeg"' 'FFMPEG = os.environ.get("SV_FFMPEG") or "/usr/bin/ffmpeg"  # youtube-upload' $I "invariants: only distribute.py and youtube-auth.py name the token"
+m $D 'from svdb import MEDIA, clean, connect' 'from svdb import MEDIA, clean, connect; from scripts import ask' $I "invariants: distribute.py calls no model"
 # --- spoken numbers equal their digits
 m $K 'said, heard = (digits(norm(unsep(t)))' 'said, heard = (norm(unsep(t))' $KT "spoken numbers compared as digits"
 m $K 'i == start or cur % 100 == 0 and (cur or total)' 'True' $KT "four zero four is three numbers"
@@ -351,4 +414,40 @@ m $K 'total, cur = (total, cur * 100) if t == "hundred" else (total + cur * SCAL
 m $K 'pass  # "one hundred and five"' 'break' $KT "hundred and five is one number"
 m $K 'r"(?<=\d),(?=\d{3}\b)", ""' 'r"x^", ""' $KT "1,000 is one number"
 m $K 're.sub(r"(?<=\d) (?=\.\d)", "", ' '(' $KT "a decimal split into two words is one number"
+# --- #12 schedule and housekeeping
+SG=bin/stage.sh AD=bin/advance.sh N=bin/nightly.py GT=tests/schedule_test.sh
+m $SG 'for try in 1 2; do' 'for try in 1; do' $GT "stage: a failed step is tried once more"
+m $SG '    sql "UPDATE attention SET resolved_at = datetime('"'"'now'"'"') WHERE slug = ? AND resolved_at IS NULL" "STAGE-$name"' '    true' $GT "stage: a success resolves its Attention item"
+m $SG 'if [ -z "$open" ]; then' 'if true; then' $GT "stage: one Attention item and one notification per open failure"
+m $SG '  ! command -v "$notify" > /dev/null || "$notify" "Signalveil: needs attention" "$msg"' '  true' $GT "stage: a new Attention item notifies"
+m $SG 'exit 1' 'exit 0' $GT "stage: a step that fails twice exits non-zero"
+m $AD '"$bin/stage.sh" "$step" || bad=1' '"$bin/stage.sh" "$step" || exit 1' $GT "advance: a failing step doesn't stop the later ones"
+m $AD 'exit $bad' 'exit 0' $GT "advance: a failing step makes the run fail"
+m $AD 'flock -n 9 ||' 'true ||' $GT "advance: runs don't overlap"
+m $N 'KEEP = 14' 'KEEP = 15' $GT "nightly: 14 backups kept"
+m $N 'BACKUPS.glob("opportunities-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].db")' 'BACKUPS.glob("*")' $GT "nightly: rotation removes only backups"
+m $N "WHERE state = 'scheduled' AND date(updated_at" "WHERE date(updated_at" $GT "nightly: work files only of scheduled Videos"
+m $N "date(updated_at, 'localtime', '+7 days') < ?" "date(updated_at, 'localtime', '+7 days') <= ?" $GT "nightly: work files kept 7 days"
+m $N 'if p.name != "final.mp4":' 'if True:' $GT "nightly: work-file retention keeps final.mp4"
+m $N 'folder.iterdir()) if folder.is_dir() else []' 'folder.iterdir())' $GT "nightly: a scheduled Video without a folder"
+m $N "WHERE videos.state = 'scheduled' AND date(publish_at" "WHERE date(publish_at" $GT "nightly: final.mp4 only of scheduled Videos"
+m $N "date(publish_at, '+90 days') < ?" "date(publish_at, '+90 days') <= ?" $GT "nightly: final.mp4 kept 90 days after publish"
+m $N 'if (MEDIA / slug / "final.mp4").exists():' 'if True:' $GT "nightly: a removed final.mp4 on a second run"
+m $R " AND slug NOT GLOB 'STAGE-*'" "" $GT "reconcile leaves STAGE- items to stage.sh"
+m $N "date(updated_at, 'localtime', '+7 days')" "date(updated_at, '+7 days')" $GT "nightly: the scheduling date is local"
+m bin/install-timers.sh '  exit
+fi' '  :
+fi' $GT "install-timers: --list installs nothing"
+m systemd/sv-advance.timer 'OnCalendar=*-*-* 23:00' '' $GT "advance timer runs at 23:00"
+m systemd/sv-nightly.service 'ExecStart=@REPO@/bin/stage.sh nightly.py' 'ExecStart=@REPO@/bin/nightly.py' $GT "nightly runs through stage.sh"
+m systemd/sv-opportunities.service 'ExecStart=@REPO@/bin/stage.sh feed-opportunities.sh' 'ExecStart=@REPO@/bin/feed-opportunities.sh' $GT "Opportunities run through stage.sh"
+
+# --- wait-ci.sh
+m bin/wait-ci.sh 'gh run list --commit "$sha"' 'gh run list' tests/wait_ci_test.sh "wait-ci: runs listed by commit"
+m bin/wait-ci.sh 'exec gh run watch "$id" --exit-status' 'exec gh run watch "$id"' tests/wait_ci_test.sh "wait-ci: run's result is the exit code"
+m bin/wait-ci.sh '[ -z "$id" ] || exec' '[ -n "$id" ] || exec' tests/wait_ci_test.sh "wait-ci: retries until the run appears"
+m bin/wait-ci.sh 'exit 1' 'exit 0' tests/wait_ci_test.sh "wait-ci: no run fails"
+
+# --- mutations.sh itself
+m $I "grep '^m ' || true" "grep '^xm ' || true" $I 'mutations.sh: no check after exit $bad'
 exit $bad

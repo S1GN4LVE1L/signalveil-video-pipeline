@@ -112,7 +112,7 @@ The founder's approval of a Script, after fact checks.
 _Avoid_: Script review
 
 **Held**:
-A Video stopped by the judge or a rule check, waiting for the Founder: before Gate 1, over its Script, to reject it or send it back to the step that held it; before Gate 2, by the caption checks over its Voiceover or by the assembly checks over its render, to reject it or accept it.
+A Video stopped by the judge or a rule check, waiting for the Founder: before Gate 1, over its Script, to reject it or send it back to the step that held it; before Gate 2, by the caption checks over its Voiceover or by the assembly checks over its render, to reject it or accept it; at Gate 2 or after it, by a Packaging edit that fails its checks, a publish time already passed or a YouTube session that ended without the Video, to reject it or approve it again.
 _Avoid_: Flagged, escalated (in Founder-facing text)
 
 **Gate 2**:

@@ -1,0 +1,9 @@
+[Unit]
+Description=Signalveil: Opportunities at 06:45, after the 06:30 Digest
+
+[Timer]
+OnCalendar=*-*-* 06:45
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -13,6 +13,11 @@ callers=$(grep -rlPi '(?<!sv-)\bclaude\b' . --exclude-dir={.git,.claude,node_mod
   --exclude='.*' | grep -vx './bin/sv-claude' || true)
 [ -z "$callers" ] || fail "claude called outside bin/sv-claude: $callers"
 grep -rqi 'miniflux' bin lib mcp && fail "pipeline must hold no Miniflux key or server"
+# every mutation check runs: none may sit after tests/mutations.sh's `exit $bad`
+late_m() { sed -n '/^exit \$bad$/,$p' "$1" | grep '^m ' || true; }
+printf 'm a b c d e\nexit $bad\nm f g h i j\n' > "$t/mutations.sh"
+[ -n "$(late_m "$t/mutations.sh")" ] || fail "late_m missed a mutation check after exit \$bad"
+[ -z "$(late_m tests/mutations.sh)" ] || fail "mutation checks after exit \$bad never run: $(late_m tests/mutations.sh)"
 grep -l 'feed_items' mcp/agents/* && fail "a tool-holding worker's files mention <feed_items>"
 for w in opportunities script judge; do  # read feed or source text: tool-less, so no agent files
   ls mcp/agents/$w.* 2>/dev/null && fail "$w reads feed or source text but has mcp/agents files"
@@ -52,6 +57,11 @@ for j in mcp/agents/*.json; do
   # an input rule with a negated class lets prose through: such a worker needs an approval gate (lib/approved.py)
   if grep -q '\[\^' "$w.input-re"; then [ -s "$w.gate" ] || fail "$w takes prose but has no .gate rule"; fi
 done
+
+# #11 (ADR 0004): only the Distribution worker reads the YouTube token (youtube-auth.py writes it once); it calls no model or MCP server
+holders=$(grep -rl 'youtube-upload' . --exclude-dir={.git,.claude,node_modules,tests,docs,plans} --exclude='*.md' --exclude='.*' | sort | paste -sd' ')
+[ "$holders" = "./bin/distribute.py ./bin/youtube-auth.py" ] || fail "youtube-upload named outside bin/distribute.py and bin/youtube-auth.py: $holders"
+grep -nE 'sv-claude|worker\(|scripts import|import scripts|mcp' bin/distribute.py && fail "distribute.py calls a model or MCP server"
 
 # --- dynamic: hostile feed fixtures through the gateway with a fake claude
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/args"; cat > "%s/stdin"; echo fake-reply\n' "$t" "$t" > "$t/claude"
