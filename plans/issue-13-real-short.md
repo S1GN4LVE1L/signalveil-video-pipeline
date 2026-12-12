@@ -4,6 +4,11 @@ Issue: GitHub #13. Take one real Opportunity through both gates to a private sch
 
 Starts only after #11 (Gate 2 and upload) and #12 (schedule) are merged. Runs on the real Vault, DB and `SV_MEDIA_DIR`, by hand, one stage at a time through `bin/stage.sh` so every stage lands in `stage_runs`. Timers stay off until the run is done.
 
+## Run status
+
+- 2026-12-11: 0.1 and 0.1b done (`youtube-upload` token, `youtube-api` key). Step 1 ran: 22 Opportunities, vidIQ 15 credits, YouTube 41 units. Step 2 picked `cheap-bouncers-for-agent-tool-calls…`; step 3 Held it before Gate 1: sources on fewer than 2 domains. Every Opportunity that day had one domain (#35).
+- Next: #35 option A (single-domain Opportunities are not shown), then more news feeds so stories arrive from 2+ domains; the Held Video is rejected and the run restarts at step 1 on a new Digest.
+
 ## Before the run (once)
 
 | # | Who | What |
