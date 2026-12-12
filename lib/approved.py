@@ -14,7 +14,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 
 def gate1_narration(text):
-    from svdb import REPO, connect
+    from svdb import REPO, connect, voice_text
     lines = text.split("\n")
     if lines and lines[-1] == "":
         lines.pop()
@@ -23,7 +23,7 @@ def gate1_narration(text):
         return False
     rows = connect().execute("""SELECT s.script FROM scripts s JOIN videos v USING (slug)
                                 WHERE v.state = 'gate1_approved' AND s.script IS NOT NULL""").fetchall()
-    return any(json.loads(r["script"]).get("narration") == lines[1] for r in rows)
+    return any(voice_text(json.loads(r["script"])) == lines[1] for r in rows)
 
 
 def approved_shot(text):
