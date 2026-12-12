@@ -21,6 +21,13 @@
   "excerpt": "Same story from another feed."
  },
  {
+  "id": 114,
+  "feed": "MCP Notes",
+  "title": "MCP file servers read outside their root",
+  "url": "https://mcp-notes.example.dev/file-read",
+  "excerpt": "Another write-up."
+ },
+ {
   "id": 103,
   "feed": "GitHub Trending",
   "title": "AgentGuard 1.0",

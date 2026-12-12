@@ -34,7 +34,8 @@
  },
  {
   "entry_ids": [
-   102
+   102,
+   114
   ],
   "working_title": "MCP file servers leak files through prompt injection",
   "pillar": "B_breaks",
@@ -52,7 +53,8 @@
   ],
   "is_release_claim": false,
   "source_urls": [
-   "https://news.example.org/mcp-file-read"
+   "https://news.example.org/mcp-file-read",
+   "https://mcp-notes.example.dev/file-read"
   ],
   "search_queries": [
    "mcp prompt injection"
