@@ -171,10 +171,13 @@ def hn_points(urls):
         return None, "no source URL"
     answers = [get("https://hn.algolia.com/api/v1/search?tags=story&restrictSearchableAttributes=url&query="
                    + urllib.parse.quote(u.split("://", 1)[1], safe="")) for u in urls]
-    points = [max((h.get("points") or 0 for h in a.get("hits", [])), default=0) for a in answers if isinstance(a, dict)]
-    if not points:
+    answered = [a for a in answers if isinstance(a, dict)]
+    if not answered:
         return None, "hn.algolia.com: no answer"
-    return max(points), f"hn.algolia.com: top story points over {len(points)} of {len(urls)} source URLs"
+    points = [h.get("points") or 0 for a in answered for h in a.get("hits", [])]
+    if not points:  # never posted there says nothing about demand, unlike a post nobody voted for
+        return None, "hn.algolia.com: no story links a source URL"
+    return max(points), f"hn.algolia.com: top story points over {len(answered)} of {len(urls)} source URLs"
 
 
 def gh_stars_7d(urls):

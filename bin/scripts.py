@@ -16,7 +16,7 @@
 Scripts stored before #22 lack outline, people, terms and source tags; they are read with .get. The Script file is
 rewritten in place; reconcile moves it (ADR 0002). Env: see lib/svdb.py.
 """
-import html, json, pathlib, re, subprocess, sys, urllib.parse
+import html, json, os, pathlib, re, subprocess, sys, urllib.parse
 
 sys.dont_write_bytecode = True  # importing bin/reconcile.py must leave no __pycache__ in bin/
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
@@ -109,7 +109,18 @@ def write(rec, _script):
 # --- 2. judge
 def page_text(body):
     body = re.sub(r"(?is)<(script|style)\b.*?</\1\s*>", " ", body)
-    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]*>", " ", body))).strip()[:SOURCE_CHARS]
+    # a tag starts with a letter, / or !: "<10 ms" in a README is text
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[/!a-zA-Z][^>]*>", " ", body))).strip()[:SOURCE_CHARS]
+
+
+def read_source(url):
+    """A cited page's body, or None. A GitHub repo's own page is mostly menus within SOURCE_CHARS, so its README is read
+    instead; the page itself when there is no README.md."""
+    repo = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+?)(?:\.git)?/?", url)
+    for u in ([f"https://raw.githubusercontent.com/{repo[1]}/HEAD/README.md"] if repo else []) + [url]:
+        if (ip := public_ip(u)) and (body := fetch(u, max_bytes=SOURCE_BYTES, pin=ip)) is not None:
+            return body
+    return None
 
 
 def verdict_errors(reply, claims, sources, said):
@@ -155,9 +166,9 @@ def judge(rec, s):
         return None, hold
     sources = {}
     for url in dict.fromkeys(c["source_url"] for c in s["claims"]):
-        if not (ip := public_ip(url)):
+        if not public_ip(url):
             return None, f"source {url} is not on a public address on port 443"
-        body = fetch(url, max_bytes=SOURCE_BYTES, pin=ip)
+        body = read_source(url)
         if body is None:
             return None, f"could not fetch {url}"
         sources[url] = page_text(body)
@@ -226,6 +237,7 @@ def advance(db, state, done, step, store, failed):
     for row in db.execute("""SELECT v.slug, v.opp_id, o.record, s.script FROM videos v JOIN opportunities o USING (opp_id)
                              LEFT JOIN scripts s USING (slug) WHERE v.state = ?""", (state,)).fetchall():
         slug, rec = row["slug"], json.loads(row["record"])
+        os.environ["SV_SLUG"] = slug  # sv-claude logs it with each model call
         try:
             rec["source_urls"] = cluster_sources(db, row["opp_id"])  # #40: the writer, its check and Gate 1 see the Cluster's sources
             out, hold = step(rec, json.loads(row["script"] or "null"))

@@ -5,7 +5,8 @@ bin/voice.py: each `gate1_approved` Video without a Voiceover is read by vidIQ i
 `bin/sv-claude voice` worker, whose only input is the approved narration (its .gate rule checks that against the DB).
 Credits are reserved in api_calls before the call and corrected to what the balance actually dropped by. Plain code
 downloads the MP3 (SSRF guard, byte cap). If vidIQ fails, or the daily cap or credit floor would be crossed, Kokoro
-(af_heart) renders the final voice instead, and the reason is recorded. If Kokoro fails too, Attention, and the next
+(af_heart) renders the final voice instead, and the reason is recorded. With voice.provider "kokoro" in config/scoring.json
+it does so for every Video and vidIQ is never called. If Kokoro fails too, Attention, and the next
 run tries again.
 bin/voice.py --draft <slug>: a Kokoro-only Draft voice of an approved narration; no worker, no credits, nothing recorded.
 Media goes to $SV_MEDIA_DIR/<slug>/. The Video's state is unchanged (#8 Shots moves it on). Env: see lib/svdb.py, and
@@ -72,6 +73,8 @@ def vidiq_mp3(narration, out):
 
 def why_not_vidiq(db, est):
     """Why vidIQ must not be called for a voiceover estimated at est credits, or None; (reason, balance)."""
+    if VOICE["provider"] == "kokoro":
+        return "Kokoro is the chosen voice (voice.provider in config/scoring.json)", None
     used = (db.execute("SELECT n FROM api_calls WHERE day = ? AND api = 'vidiq_credits'", (TODAY,)).fetchone() or {"n": 0})["n"]
     if used + est > VIDIQ["credits_per_day"]:
         return f"vidIQ daily cap reached ({used} of {VIDIQ['credits_per_day']} credits, this voiceover estimated at {est})", None
@@ -136,7 +139,7 @@ def main():
         ok = kokoro(json.loads(rows[0]["script"])["narration"], MEDIA / rows[0]["slug"] / "draft.wav")
         sys.exit(0 if ok else "voice: Kokoro draft failed")
     for row in approved(db):
-        slug = row["slug"]
+        slug = os.environ["SV_SLUG"] = row["slug"]  # sv-claude logs it with each model call
         try:
             made = voice_one(db, slug, json.loads(row["script"])["narration"])
         except Exception as e:  # one bad Script must not stop the others

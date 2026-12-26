@@ -96,12 +96,15 @@ video() {  # slug state updated_at publish_at (or '' for no packaging row)
 video old-aaaaaa scheduled '2026-05-24 14:59:59' '2026-03-02 17:00'   # 05-24 23:59:59 local: 8 days after scheduling, 91 after publish
 video edge-bbbbbb scheduled '2026-05-24 16:00:00' '2026-03-03 17:00'  # 05-25 01:00 local: exactly 7 and 90 days
 video soon-cccccc scheduled '2026-01-01 00:00:00' '2026-06-05 17:00'  # old scheduling, publish still ahead
+video draft-gggggg scheduled '2026-01-01 00:00:00' ' '  # a private draft: publish_at '' (set below)
+sql "UPDATE packaging SET publish_at = '' WHERE slug = 'draft-gggggg'"
 video held-dddddd gate2_approved '2026-01-01 00:00:00' '2026-01-02 17:00'  # past Gate 2 but not on YouTube
 video flag-eeeeee flagged '2026-01-01 00:00:00' '2026-01-02 17:00'
 sql "INSERT INTO videos (slug, state, updated_at) VALUES ('nofolder-ffffff', 'scheduled', '2026-01-01 00:00:00')"
 "$repo/bin/nightly.py" 2> "$t/err" || { cat "$t/err"; fail "nightly failed on retention"; }
 [ -z "$(ls -A "$SV_MEDIA_DIR/old-aaaaaa")" ] || fail "expired work files or MP4 kept: $(ls -A "$SV_MEDIA_DIR/old-aaaaaa")"
 [ "$(ls -A "$SV_MEDIA_DIR/soon-cccccc")" = final.mp4 ] || fail "expired work files kept, or an MP4 before 90 days removed"
+[ "$(ls -A "$SV_MEDIA_DIR/draft-gggggg")" = final.mp4 ] || fail "a private draft's final.mp4 removed, or its work files kept"
 for s in edge-bbbbbb held-dddddd flag-eeeeee; do
   [ "$(find "$SV_MEDIA_DIR/$s" -type f | wc -l)" = 4 ] || fail "$s: files removed too early"
 done
