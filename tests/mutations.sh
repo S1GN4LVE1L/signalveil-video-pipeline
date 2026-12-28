@@ -230,7 +230,7 @@ m $V '        except Exception as e:  # one bad Script must not stop the others'
 m bin/sv-claude 'if [ -f "$cfg.gate" ]; then' 'if false; then' $I "sv-claude runs the approval gate"
 m $A 'WHERE v.state = '"'"'gate1_approved'"'"' AND s.script IS NOT NULL' 'WHERE s.script IS NOT NULL' $I "gate: Gate 1-approved Scripts only"
 m $A 'lines[0] != f"voice {cfg['"'"'voice'"'"']['"'"'vidiq_voice'"'"']}"' 'not lines[0].startswith("voice ")' $I "gate: the fixed voice only"
-m $A '.get("narration") == lines[1]' '.get("narration") is not None' $I "gate: the narration word for word"
+m $A 'voice_text(json.loads(r["script"])) == lines[1]' 'voice_text(json.loads(r["script"])) is not None' $I "gate: the narration word for word"
 
 # --- #22 Script Phase 2 fields; the hold on the Video
 m $SC 'if norm(w) not in spoken(s)]' 'if False]' $ST "people and terms are said"
