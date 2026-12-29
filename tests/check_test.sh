@@ -62,13 +62,13 @@ narration='Version 2.1 of the MCP file server stops handing tokens to every clie
 # video <slug> <narration> <people JSON> <terms JSON>: a producing Video with its Script, Voiceover and file in approved/
 video() {
   sql "INSERT INTO videos (slug, state, folder) VALUES ('$1', 'producing', 'approved');
-       INSERT INTO scripts (slug, script) VALUES ('$1', json_object('hook', 'h', 'narration', '$2', 'claims', json('[]'),
+       INSERT INTO scripts (slug, script) VALUES ('$1', json_object('hook', '${HOOK-}', 'narration', '$2', 'claims', json('[]'),
          'people', json('$3'), 'terms', json('$4')));
        INSERT INTO voiceovers (slug, provider, voice, file) VALUES ('$1', 'kokoro', 'af_heart', '$SV_MEDIA_DIR/$1/narration.wav')"
   printf -- '---\ntitle: %s\nstate: producing\n---\n# %s\n' "$1" "$1" > "$q/approved/$1.md"
 }
-# say <slug> [p]: its Voiceover says the narration word for word, every word heard with p (default 0.95); stdin edits the lines
-say() { mkdir -p "$SV_MEDIA_DIR/$1"; sql "SELECT json_extract(script, '$.narration') FROM scripts WHERE slug = '$1'" \
+# say <slug> [p]: its Voiceover says the hook (HOOK, default none) and narration word for word, every word heard with p (default 0.95); stdin edits the lines
+say() { mkdir -p "$SV_MEDIA_DIR/$1"; sql "SELECT trim(json_extract(script, '$.hook') || ' ' || json_extract(script, '$.narration')) FROM scripts WHERE slug = '$1'" \
   | tr ' ' '\n' | sed "s/\$/ ${2:-0.95}/" > "$SV_MEDIA_DIR/$1/narration.wav"; }
 run() { (cd "$repo" && bin/check.py) 2> "$t/err" || { cat "$t/err"; fail "check.py exited non-zero"; }; }
 reconcile() { (cd "$repo" && bin/reconcile.py) 2>/dev/null; }
@@ -105,6 +105,13 @@ reconcile
 [ -f "$q/flagged/differ.md" ] || fail "Held Video not moved to flagged/"
 grep -qF "differ]]: Voiceover Held before Gate 2" "$VAULT/Feeds/2026-03-09.md" || fail "hold not in Attention"
 grep -qF "approved/ to confirm these words and names as heard, or to rejected/" <<< "$h" || fail "hold does not say the Founder's way on: $h"
+# the hook is said first (#44): a Voiceover with it is checked, one without it is Held naming it
+HOOK='Leaked tokens.' video hooked "$narration" '[]' '[]'; say hooked
+HOOK='Leaked tokens.' video hookless "$narration" '[]' '[]'; say hookless; sed -i '1,2d' "$SV_MEDIA_DIR/hookless/narration.wav"
+run
+[ "$(state hooked)" = checked ] || fail "Voiceover saying the hook and narration not checked: $(state hooked) $(hold hooked)"
+[ "$(state hookless)" = flagged ] || fail "Voiceover without the hook not Held: $(state hookless)"
+grep -qF "'leaked tokens' not heard" <<< "$(hold hookless)" || fail "hold does not name the missing hook: $(hold hookless)"
 
 # --- 3. low-confidence words and the Script's people are Held for the Founder
 video names 'Ada Lovelace says the MCP server leaks tokens.' '["Ada Lovelace"]' '["MCP"]'; say names

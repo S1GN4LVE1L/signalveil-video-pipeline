@@ -124,6 +124,11 @@ def cluster_sources(db, opp_id):
     return list(dict.fromkeys(u for r in (own, *mates) for u in json.loads(r["record"])["source_urls"]))
 
 
+def voice_text(script):
+    """What the Voiceover says: the hook, then the narration (#44)."""
+    return f"{script['hook']} {script['narration']}"
+
+
 def domain(url):
     host = urllib.parse.urlsplit(url).hostname or ""
     return ".".join(host.split(".")[-2:])  # shortcut: last two labels; wrong for co.uk-style suffixes

@@ -230,7 +230,7 @@ m $V '        except Exception as e:  # one bad Script must not stop the others'
 m bin/sv-claude 'if [ -f "$cfg.gate" ]; then' 'if false; then' $I "sv-claude runs the approval gate"
 m $A 'WHERE v.state = '"'"'gate1_approved'"'"' AND s.script IS NOT NULL' 'WHERE s.script IS NOT NULL' $I "gate: Gate 1-approved Scripts only"
 m $A 'lines[0] != f"voice {cfg['"'"'voice'"'"']['"'"'vidiq_voice'"'"']}"' 'not lines[0].startswith("voice ")' $I "gate: the fixed voice only"
-m $A '.get("narration") == lines[1]' '.get("narration") is not None' $I "gate: the narration word for word"
+m $A 'voice_text(json.loads(r["script"])) == lines[1]' 'voice_text(json.loads(r["script"])) is not None' $I "gate: the narration word for word"
 
 # --- #22 Script Phase 2 fields; the hold on the Video
 m $SC 'if norm(w) not in spoken(s)]' 'if False]' $ST "people and terms are said"
@@ -462,4 +462,12 @@ m $I "grep '^m ' || true" "grep '^xm ' || true" $I 'mutations.sh: no check after
 
 # --- #42 the writer cites every Claim
 m prompts/script.md '`claims`: every Claim,' '`claims`: each Claim the narration states,' $I "writer told to cite every Claim"
+
+# --- #44 the hook is voiced, checked and captioned
+m $L "return f\"{script['hook']} {script['narration']}\"" "return script['narration']" $VT "voice_text has the hook"
+m $A 'voice_text(json.loads(r["script"])) == lines[1]' 'json.loads(r["script"]).get("narration") == lines[1]' $I "voice gate takes the hook"
+m $V 'voice_one(db, slug, voice_text(json.loads(row["script"])))' 'voice_one(db, slug, json.loads(row["script"])["narration"])' $VT "voice says the hook"
+m $K 'differences(voice_text(script), words)' 'differences(script["narration"], words)' $KT "check hears the hook"
+m $X 'captions(voice_text(script),' 'captions(script["narration"],' $XT "captions carry the hook"
+m $X 'given == " ".join(voice_text(script).split())' 'given == " ".join(script["narration"].split())' $XT "caption check has the hook"
 exit $bad

@@ -92,7 +92,7 @@ kokoro_ok() {  # <slug> <reason pattern>
   [ "$(vo "$1" provider),$(vo "$1" voice),$(vo "$1" credits)" = "kokoro,af_heart,0" ] || fail "$1: row wrong: $(vo "$1" 'provider, voice, credits')"
   vo "$1" fallback | grep -q "$2" || fail "$1: fallback reason '$(vo "$1" fallback)' lacks '$2'"
   grep -qx 'voice_provider: kokoro' "$q/approved/$1.md" || fail "$1: voice_provider kokoro not in the Script file"
-  [ "$(cat "$t/kokoro-in")" = "$narration" ] || fail "$1: Kokoro did not read the approved narration"
+  [ "$(cat "$t/kokoro-in")" = "MCP leaked tokens $narration" ] || fail "$1: Kokoro did not read the approved hook and narration"
 }
 sql "DELETE FROM api_calls"  # a new day's ledger
 printf '400\n400\n' > "$t/balances"; rm -f "$t/balance-calls"; video failed gate1_approved; vc=$(calls voice); before=$(credits)
@@ -155,8 +155,8 @@ video unapproved judged
 (cd "$repo" && bin/voice.py --draft unapproved) 2>/dev/null && fail "draft made for a Video not past Gate 1"
 [ -e "$SV_MEDIA_DIR/unapproved" ] && fail "draft wrote media for a Video not past Gate 1"
 
-# --- 4. the voice worker's only input is the approved Script's narration
-printf 'voice %s\n%s\n' "$river" "$narration" | cmp -s - "$t/voice.1" || fail "voice worker input is not exactly the voice and narration: $(cat "$t/voice.1")"
+# --- 4. the voice worker's only input is the approved Script's hook and narration (#44)
+printf 'voice %s\n%s\n' "$river" "MCP leaked tokens $narration" | cmp -s - "$t/voice.1" || fail "voice worker input is not exactly the voice and narration: $(cat "$t/voice.1")"
 for st in approved judged flagged; do video "st-$st" "$st" "Not past Gate 1 while $st."; done
 printf '400\n372\n' > "$t/balances"; rm -f "$t/balance-calls"; run
 grep -l 'Not past Gate 1' "$t"/voice.* && fail "a Video not past Gate 1 reached the voice worker"
