@@ -1,7 +1,7 @@
 """Adds stories to today's entries file, the one rss-signalveil writes and bin/feed-opportunities.sh scores.
 A story is a list of links. Each page is fetched here and its own title and description become the entry, so nothing a chat
 or a list claims reaches a Script. A story is kept when pages from 2+ domains load, what proof asks for (#35)."""
-import html, json, os, re, sys
+import fcntl, html, json, os, re, sys
 
 from svdb import STATE, TODAY, canonical, domain, fetch, public_ip
 
@@ -23,8 +23,8 @@ def meta(body, *names):
 
 
 def load(url):
-    """The page's HTML, or None. The URL may come from a model or a feed: checked before anything is fetched."""
-    if not isinstance(url, str) or not re.fullmatch(r"https://[^\s\"\\<>]+", url):
+    """The page's HTML, or None. The URL may come from a model or a feed: checked before anything is fetched. No user:password@."""
+    if not re.fullmatch(r"https://[^\s\"\\<>/?#@]+([/?#][^\s\"\\<>]*)?", url):
         return None
     ip = public_ip(url)
     return (ip and fetch(url, max_bytes=MAX_BYTES, pin=ip)) or None
@@ -40,7 +40,15 @@ def describe(body):
 
 
 def add(feed, stories, log, pages=None):
-    """stories: [(name for the log, [url, ...])]. pages: {url: HTML} already loaded. Returns how many entries were added."""
+    """stories: [(name for the log, [url, ...])]. pages: {url: HTML} already loaded. Returns how many entries were added.
+    One import at a time: a second one waits, so neither replaces the other's entries."""
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / "entries.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _add(feed, stories, log, pages or {})
+
+
+def _add(feed, stories, log, pages):
     path = STATE / "entries" / f"{TODAY}.json"
     entries = json.loads(path.read_text()) if path.exists() else []
     have = {canonical(e["url"]) for e in entries if isinstance(e.get("url"), str)}
@@ -49,7 +57,7 @@ def add(feed, stories, log, pages=None):
     for name, urls in stories:
         loaded = {}
         for url in urls[:MAX_URLS]:
-            body = (pages or {}).get(url) or load(url)
+            body = isinstance(url, str) and (pages.get(url) or load(url))
             if got := body and describe(body):
                 loaded[canonical(url)] = (url, *got)
             else:

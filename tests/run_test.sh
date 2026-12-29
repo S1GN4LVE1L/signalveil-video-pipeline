@@ -12,6 +12,7 @@ q=$VAULT/VideoQueue s=demo-abc123
 mkdir -p "$q/pending" "$q/approved" "$SV_BIN"; touch "$t/steps"
 cat > "$SV_BIN/stage.sh" <<'S'
 #!/usr/bin/env bash
+[ "$1" = reconcile.py ] && [ -e "$T/unfiled" ] && exit 1
 [ "$1" = reconcile.py ] && exec python3 "$REPO/bin/reconcile.py"
 echo "${1%.py}" >> "$T/steps"
 [ ! -e "$T/stuck" ] || exit 1
@@ -65,7 +66,11 @@ expect "$(steps)" "scripts voice shots " "voice made once although its run was k
 approve; touch "$t/stuck"
 expect "$(run)" "$s: waiting for a fix: its last step did not move it, see Attention" "a stuck step"
 expect "$(steps)" "scripts voice shots shots " "a stuck step run once"
-rm "$t/stuck"; expect "$(run)" "$s: waiting for Gate 2" "fixed"
+# reconcile.py failing stops the run too: the Founder's last move may not be read yet
+rm "$t/stuck"; touch "$t/unfiled"
+expect "$(run)" "$s: waiting for a fix: reconcile.py failed, see Attention" "a failed reconcile"
+expect "$(steps)" "scripts voice shots shots " "no step after a failed reconcile"
+rm "$t/unfiled"; expect "$(run)" "$s: waiting for Gate 2" "fixed"
 expect "$(run)" "$s: waiting for Gate 2" "run again at Gate 2"
 approve; expect "$(run)" "$s: scheduled" "approved at Gate 2"
 expect "$(steps)" "scripts voice shots shots shots check assemble gate2 distribute " "every step, in order"
@@ -75,4 +80,7 @@ expect "$(sql "SELECT publish_at = '' FROM packaging")" 1 "an empty publish_at"
 sql "UPDATE videos SET state = 'flagged', hold = 'its sources disagree', folder = 'flagged'"
 mkdir -p "$q/flagged"; mv "$q"/*/"$s.md" "$t/moved.md"; mv "$t/moved.md" "$q/flagged/$s.md"
 expect "$(run)" "$s: waiting for you: it is Held (its sources disagree)" "Held"
+# a state no step takes is said, not a crash
+sql "UPDATE videos SET state = 'assembled', hold = NULL"
+expect "$(run)" "$s: waiting for a fix by hand: no step takes a Video in this state" "assembled"
 echo "run_test: ok"

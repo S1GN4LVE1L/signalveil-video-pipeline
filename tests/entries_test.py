@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """chat-news.py and papers.py against a throwaway state folder, with canned pages in place of fetch(): no network, no model."""
-import contextlib, importlib, io, json, os, pathlib, sqlite3, sys, tempfile
+import contextlib, fcntl, importlib, io, json, os, pathlib, sqlite3, sys, tempfile
 
 repo = pathlib.Path(__file__).resolve().parent.parent
 tmp = tempfile.TemporaryDirectory()
@@ -20,8 +20,18 @@ PAGES = {
 asked = []
 
 
+locked = []
+
+
 def fake_fetch(url, max_bytes=-1, pin=None, **_):
     asked.append((url, pin))
+    if (state / "entries.lock").exists():
+        with open(state / "entries.lock") as other:
+            try:
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked.append(False)
+            except BlockingIOError:
+                locked.append(True)
     return PAGES.get(url)
 
 
@@ -48,6 +58,7 @@ REPLY = "Here you go:\n```json\n" + json.dumps([
     {"title": "Chat says 999% faster", "why": "w", "urls": ["https://lab.example.com/paper", "https://news.example.org/a", "https://gone.example.io/x"]},
     {"title": "One site only", "urls": ["https://a.one.example.net/1", "https://b.one.example.net/2"]},
     {"title": "Hostile", "urls": ["https://intra.example.com/x", "http://plain.example.com/", 'https://q.example.com/"\nx', "file:///etc/passwd"]},
+    {"title": "Odd links", "urls": ["https://me:secret@lab.example.com/paper", {"url": "https://lab.example.com/paper"}, "https://news.example.org/a"]},
 ]) + "\n```\n"
 out, err = run(chat, REPLY)
 got = json.loads(file.read_text())
@@ -57,8 +68,10 @@ check((got[1]["title"], got[1]["excerpt"]), ("Lab & paper", "What the paper says
 check((got[2]["title"], got[2]["excerpt"]), ("News title", "First words."), "og:title, then the body text")
 check("999%" in file.read_text(), False, "the chat's own words in the entries")
 check("fewer than 2 domains loaded: One site only" in err, True, "a one-domain story reported as left out")
-check([u for u, _ in asked if any(x in u for x in ("intra", "plain", "q.example", "passwd"))], [], "refused URLs requested")
+check([u for u, _ in asked if any(x in u for x in ("intra", "plain", "q.example", "passwd", "secret"))], [], "refused URLs requested")
 check({pin for _, pin in asked}, {"93.184.216.34"}, "addresses requests are pinned to")
+check(set(locked), {True}, "a second import kept out while one reads and writes the day's file")
+check("{'url'" in err, True, "a link that is no string reported, and the rest still added")
 check(run(chat, REPLY)[0].split(" entries")[0], "added 0", "entries added by a second run")
 try:
     run(chat, "Sorry, here is some prose")
