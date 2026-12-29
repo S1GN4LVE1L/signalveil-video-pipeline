@@ -29,7 +29,7 @@ p=$w/props.json
 [ "$(jq -c '[.shots[] | .from, .frames]' "$p")" = '[0,48,48,48,96,24]' ] || fail "Shots not scaled to the Voiceover: $(jq -c '[.shots[] | .from, .frames]' "$p")"
 [ "$(jq -c '[.duration_s, .bumper_frames]' "$p")" = '[5.5,45]' ] || fail "length is not bumper + Voiceover: $(jq -c '[.duration_s, .bumper_frames]' "$p")"
 # captions: the Script's words, in order, on the heard timings ("tokens" spelled as written, timed as heard "tokins")
-[ "$(jq -r '[.captions[].words[].text] | join(" ")' "$p")" = "$narration" ] || fail "captions are not the Script: $(jq -r '[.captions[].words[].text] | join(" ")' "$p")"
+[ "$(jq -r '[.captions[].words[].text] | join(" ")' "$p")" = "$hook $narration" ] || fail "captions are not the hook and narration: $(jq -r '[.captions[].words[].text] | join(" ")' "$p")"
 tf=$(jq '[.[] | select(.word == "tokins")][0].start * 30 | round' "$SV_MEDIA_DIR/rem/words.json")
 [ "$(jq '[.captions[].words[] | select(.text == "tokens")][0].from' "$p")" = "$tf" ] || fail "caption not on Whisper's timing"
 jq -e '[.captions[] | .words | length <= 3] | all' "$p" > /dev/null || fail "a caption page has more than 3 words"
