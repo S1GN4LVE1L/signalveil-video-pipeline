@@ -19,6 +19,7 @@ ff() { "$FF" -v error -y "$@"; }
 (cd "$repo" && python3 -c 'import sys; sys.path.insert(0, "lib"); import svdb; svdb.connect()')
 
 narration='Version 2.1 of the MCP file server stops handing tokens to every client — update now.'
+spoken='An MCP server leaked every token. '"$narration"
 # video <slug> <seconds> [narration]: a checked Short. Its Voiceover is a 24 kHz tone; its words.json hears the narration
 # evenly over it, "tokens" heard as "tokins" and "—" not heard. Shots: a 2 s hook animated (a 1280x720 25 fps Shot with
 # sound), a 2 s stat card of Claim 1, a 1 s broll that fell back to a local card and a thumbnail plate (not in the runtime).
@@ -29,7 +30,8 @@ video() {
   ff -f lavfi -i "testsrc2=s=1280x720:r=25:d=3" -f lavfi -i "sine=frequency=880:duration=3" -shortest -pix_fmt yuv420p "$d/shot-1.mp4"
   python3 - "$n" "$secs" > "$d/words.json" <<'EOF'
 import json, sys
-heard = [w.replace("tokens", "tokins") for w in sys.argv[1].split() if w != "—"]
+full = "An MCP server leaked every token. " + sys.argv[1]
+heard = [w.replace("tokens", "tokins") for w in full.split() if w != "—"]
 step = (float(sys.argv[2]) - 0.4) / len(heard)
 print(json.dumps([{"word": w, "start": round(0.2 + i * step, 3), "end": round(0.2 + i * step + 0.8 * step, 3), "p": 0.9}
                   for i, w in enumerate(heard)]))

@@ -21,6 +21,7 @@ from svdb import MEDIA, QUEUE, REPO, clean, connect
 from reconcile import folder_for
 from check import norm
 from shotlist import ANIMATED
+from script_text import spoken_text
 
 CFG = json.loads(pathlib.Path(os.environ.get("SV_SCORING") or REPO / "config/scoring.json").read_text())["assembly"]
 THEME = json.loads((REPO / "video/theme.json").read_text())
@@ -298,7 +299,8 @@ def assemble(db, row):
                        "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", pub / s["props"]["src"])
             if r.returncode:
                 raise RuntimeError(f"Shot {s['props']['src']} not normalised: {why(r)}")
-    pages = captions(script["narration"], json.loads(pathlib.Path(row["words"]).read_text()), total)
+    spoken = spoken_text(script)
+    pages = captions(spoken, json.loads(pathlib.Path(row["words"]).read_text()), total)
     props = {"duration_s": (bumper + total) / FPS, "bumper_frames": bumper, "narration": "narration.wav", "shots": segs, "captions": pages}
     (work / "props.json").write_text(json.dumps(props, ensure_ascii=False))
     render, failed = remotion(work)
@@ -315,7 +317,7 @@ def assemble(db, row):
             return
         given = ass_captions(work / "captions.ass")
     loudnorm(render, final)
-    results = checks(final, given == " ".join(script["narration"].split()))
+    results = checks(final, given == " ".join(spoken.split()))
     if broken := [name for name, ok in results[:3:2] if not ok]:  # size or codecs: a broken render, never the Founder's call
         final.unlink()
         attention(db, slug, f"the render is broken ({'; '.join(broken)}); it stays before Gate 2 and is tried again next run")

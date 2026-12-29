@@ -13,6 +13,7 @@ import difflib, json, os, pathlib, re, shutil, subprocess, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
 from svdb import MEDIA, REPO, clean, connect
+from script_text import spoken_text
 
 CFG = json.loads(pathlib.Path(os.environ.get("SV_SCORING") or REPO / "config/scoring.json").read_text())["checks"]
 HOME = pathlib.Path.home() / ".local/share/signalveil"
@@ -183,8 +184,10 @@ def check(db, row):
         attention(db, slug, "no transcriber made a word list of the Voiceover (whisper.cpp, faster-whisper); "
                             "it stays before Gate 2 and is tried again next run")
         return
+    if not isinstance(script.get("narration"), str) or not script["narration"].strip():
+        raise ValueError("Script has no narration")
     (folder / "words.json").write_text(json.dumps(words))
-    diff = differences(script["narration"], words)
+    diff = differences(spoken_text(script), words)
     low = [f"{w['word']} ({w['p']:.2g})" for w in words if w["p"] < CFG["min_p"]]
     people = script.get("people", [])
     db.execute("INSERT INTO checks (slug, transcriber, words, differences, low_p, people) VALUES (?, ?, ?, ?, ?, ?)",

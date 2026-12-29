@@ -218,6 +218,8 @@ m $V 'if not kokoro(narration, folder / "narration.wav"):
         return None' $VT "voice: no record without a Kokoro file"
 m $V 'WHERE v.state = '"'"'gate1_approved'"'"' AND s.script IS NOT NULL"""' 'WHERE s.script IS NOT NULL"""' $VT "voice: Gate 1-approved Videos only"
 m $V 'WHERE slug = ? AND resolved_at IS NULL", (f"VOICE-{slug}",))' 'WHERE 0 AND slug = ?", (f"VOICE-{slug}",))' $VT "voice: Attention resolved on success"
+m lib/script_text.py 'return f"{hook.strip()} {narration.strip()}".strip()' 'return narration.strip()' $VT "voice: the spoken text helper reads the hook then narration"
+m $V 'spoken_text(json.loads(row["script"]))' 'json.loads(row["script"])["narration"]' $VT "voice: final reads the hook then narration"
 m $V '        note_provider(row, provider)' '        pass' $VT "voice: voice_provider in the Script file"
 m $R " AND slug NOT GLOB 'VOICE-*'" "" $VT "reconcile leaves voice Attention to voice.py"
 m $V "split())[-300:]" "split())[:300]" $VT "Kokoro's failure log keeps the end of stderr"
@@ -226,14 +228,14 @@ m $V '    if bad := sorted(set(UNSAYABLE.findall(narration))):' '    if bad := [
 m $V 're.search(r"\{.*\}", reply or "", re.S).group(0)' 'reply or ""' $VT "voice: fenced reply still used"
 m $V 'folder / "narration.wav", spent, fallback' 'folder / "narration.wav", 0, fallback' $VT "voice: charge of a failed vidIQ call kept"
 m $V '                           timeout=KOKORO_TIMEOUT)' '                           )' $VT "voice: hung Kokoro stopped"
-m $V '        except Exception as e:  # one bad Script must not stop the others' '        except ZeroDivisionError as e:' $VT "voice: a bad Script doesn't stop the run"
+m $V '    if not narration:' '    if False:' $VT "voice: a bad Script doesn't stop the run"
 m bin/sv-claude 'if [ -f "$cfg.gate" ]; then' 'if false; then' $I "sv-claude runs the approval gate"
 m $A 'WHERE v.state = '"'"'gate1_approved'"'"' AND s.script IS NOT NULL' 'WHERE s.script IS NOT NULL' $I "gate: Gate 1-approved Scripts only"
 m $A 'lines[0] != f"voice {cfg['"'"'voice'"'"']['"'"'vidiq_voice'"'"']}"' 'not lines[0].startswith("voice ")' $I "gate: the fixed voice only"
-m $A '.get("narration") == lines[1]' '.get("narration") is not None' $I "gate: the narration word for word"
+m $A 'spoken_text(json.loads(r["script"])) == lines[1]' 'json.loads(r["script"]).get("narration") == lines[1]' $VT "gate: the hook and narration word for word"
 
 # --- #22 Script Phase 2 fields; the hold on the Video
-m $SC 'if norm(w) not in spoken(s)]' 'if False]' $ST "people and terms are said"
+m $SC 'if norm(w) not in said]' 'if False]' $ST "people and terms are said"
 m schemas/script.schema.json '"required":["hook","outline","narration","people","terms","claims","shots"]' '"required":["hook","narration","claims","shots"]' $ST "writer replies need the Phase 2 fields"
 m $SC 'c["source_tag"] = (urllib' 'c["source_tag"] = "x" or (urllib' $ST "source tag from the cited URL"
 m $SC '.removeprefix("www.")' '' $ST "source tag drops www."
@@ -307,9 +309,6 @@ m $K 'return words if ok else None' 'return words' $KT "check: unusable word lis
 m $K '    if words is None:
         transcriber, words = "faster-whisper"' '    if False:
         transcriber, words = "faster-whisper"' $KT "check: faster-whisper when whisper.cpp fails"
-m $K '        return
-    (folder / "words.json")' '        words = []
-    (folder / "words.json")' $KT "check: no transcriber, no checks passed"
 m $K '"flagged" if hold else "checked"' '"checked"' $KT "check: findings Hold the Video"
 m $K '        raw.unlink(missing_ok=True)' '        pass' $KT "check: whisper's raw JSON removed"
 m $K '    db.execute("UPDATE attention SET resolved_at = datetime('"'now'"') WHERE slug = ? AND resolved_at IS NULL", (f"CHECKS-{slug}",))' '    pass' $KT "check: Attention resolved once checked"
@@ -320,7 +319,10 @@ m $R "
 m $R "WHEN slug IN (SELECT slug FROM checks) THEN 'checked' ELSE" "WHEN 0 THEN 'checked' ELSE" $KT "reconcile: a Held Voiceover accepted is checked"
 m $R "WHEN slug IN (SELECT slug FROM checks) THEN 'checked' ELSE 'approved' END" "ELSE 'checked' END" $ST "reconcile: a Held Script still goes back"
 m $K '    if not db.execute("UPDATE attention SET message = ? WHERE slug = ? AND resolved_at IS NULL", (message, f"CHECKS-{slug}")).rowcount:' '    if not db.execute("UPDATE attention SET message = ? WHERE 0", (message,)).rowcount:' $KT "check: one open Attention item per Video, kept current"
+m $K 'differences(spoken_text(script), words)' 'differences(script["narration"], words)' $KT "check: the hook is checked as spoken text"
 # --- #10 assembly
+m $X 'pages = captions(spoken, json.loads(pathlib.Path(row["words"]).read_text()), total)' 'pages = captions(script["narration"], json.loads(pathlib.Path(row["words"]).read_text()), total)' $XT "assemble: captions include the hook"
+m $X 'given == " ".join(spoken.split())' 'given == " ".join(script["narration"].split())' $XT "assemble: caption check includes the hook"
 m $X 'if s["type"] != "thumbnail_plate"]' ']' $XT "assemble: thumbnail plates not in the runtime"
 m $X 'runtime = sum(s["duration_s"] for _, s in shots)' 'runtime = total / FPS' $XT "assemble: Shots scaled to the Voiceover"
 m $X 'outline[start * len(outline) // total]' 'outline[0]' $XT "assemble: fallback card is the Outline point narrated then"

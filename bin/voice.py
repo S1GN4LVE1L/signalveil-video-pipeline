@@ -18,6 +18,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from svdb import MEDIA, QUEUE, REPO, TODAY, connect, fetch, public_ip, vidiq_balance, worker
 from reconcile import folder_for
+from script_text import spoken_text
 
 CFG = json.loads(pathlib.Path(os.environ.get("SV_SCORING") or REPO / "config/scoring.json").read_text())
 VOICE, VIDIQ = CFG["voice"], CFG["vidiq"]
@@ -84,6 +85,8 @@ def why_not_vidiq(db, est):
 
 
 def voice_one(db, slug, narration):
+    if not narration:
+        return None
     est = math.ceil(len(narration) / 1000) * VOICE["credits_per_1000_chars"]
     folder = MEDIA / slug
     if bad := sorted(set(UNSAYABLE.findall(narration))):
@@ -133,12 +136,12 @@ def main():
         rows = approved(db, sys.argv[2]) if len(sys.argv) == 3 else []
         if not rows:
             sys.exit("voice: --draft <slug> needs a Gate 1-approved Video with a Script")
-        ok = kokoro(json.loads(rows[0]["script"])["narration"], MEDIA / rows[0]["slug"] / "draft.wav")
+        ok = kokoro(spoken_text(json.loads(rows[0]["script"])), MEDIA / rows[0]["slug"] / "draft.wav")
         sys.exit(0 if ok else "voice: Kokoro draft failed")
     for row in approved(db):
         slug = row["slug"]
         try:
-            made = voice_one(db, slug, json.loads(row["script"])["narration"])
+            made = voice_one(db, slug, spoken_text(json.loads(row["script"])))
         except Exception as e:  # one bad Script must not stop the others
             log(f"{slug}: {e!r}")
             made = None

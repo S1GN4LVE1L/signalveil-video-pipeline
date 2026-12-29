@@ -59,6 +59,7 @@ chmod +x "$t/bin/whisper-cli" "$t/bin/fw-python"
 (cd "$repo" && python3 -c 'import sys; sys.path.insert(0, "lib"); import svdb; svdb.connect()')
 
 narration='Version 2.1 of the MCP file server stops handing tokens to every client that connects.'
+spoken='h '"$narration"
 # video <slug> <narration> <people JSON> <terms JSON>: a producing Video with its Script, Voiceover and file in approved/
 video() {
   sql "INSERT INTO videos (slug, state, folder) VALUES ('$1', 'producing', 'approved');
@@ -68,7 +69,7 @@ video() {
   printf -- '---\ntitle: %s\nstate: producing\n---\n# %s\n' "$1" "$1" > "$q/approved/$1.md"
 }
 # say <slug> [p]: its Voiceover says the narration word for word, every word heard with p (default 0.95); stdin edits the lines
-say() { mkdir -p "$SV_MEDIA_DIR/$1"; sql "SELECT json_extract(script, '$.narration') FROM scripts WHERE slug = '$1'" \
+say() { mkdir -p "$SV_MEDIA_DIR/$1"; sql "SELECT json_extract(script, '$.hook') || ' ' || json_extract(script, '$.narration') FROM scripts WHERE slug = '$1'" \
   | tr ' ' '\n' | sed "s/\$/ ${2:-0.95}/" > "$SV_MEDIA_DIR/$1/narration.wav"; }
 run() { (cd "$repo" && bin/check.py) 2> "$t/err" || { cat "$t/err"; fail "check.py exited non-zero"; }; }
 reconcile() { (cd "$repo" && bin/reconcile.py) 2>/dev/null; }
@@ -82,8 +83,8 @@ video ok "$narration" '[]' '["MCP","file server"]'; say ok
 run
 [ "$(state ok)" = checked ] || fail "matching Voiceover not checked: $(state ok) $(hold ok)"
 w=$SV_MEDIA_DIR/ok/words.json
-[ "$(jq length "$w")" = 15 ] || fail "words.json does not hold 15 words: $(cat "$w")"
-[ "$(jq -c '.[1]' "$w")" = '{"word":"2.1","start":0.5,"end":0.9,"p":0.95}' ] || fail "word shape wrong: $(jq -c '.[1]' "$w")"
+[ "$(jq length "$w")" = 16 ] || fail "words.json does not hold the hook and 15 narration words: $(cat "$w")"
+[ "$(jq -c '.[2]' "$w")" = '{"word":"2.1","start":1.0,"end":1.4,"p":0.95}' ] || fail "word shape wrong: $(jq -c '.[2]' "$w")"
 [ "$(sql "SELECT transcriber FROM checks WHERE slug = 'ok'")" = whisper.cpp ] || fail "transcriber not recorded"
 for f in -ojf -sow --carry-initial-prompt -nf; do grep -qx -- "$f" "$t/whisper.args" || fail "whisper-cli lacks $f"; done
 grep -A1 -x -- -ml "$t/whisper.args" | tail -1 | grep -qx 1 || fail "whisper-cli lacks -ml 1"
@@ -120,9 +121,9 @@ video lowp 'MCP leaks.' '[]' '[]'; say lowp 0.15; run
 # a spoken number matches its digits either way round ("two point one" = 2.1); a different number still differs
 video nums 'Version 2.1 ships 24 fixes, not twenty five, for 1,000 users, 105 days, error 4 0 4, build 3.5.' '[]' '[]'
 mkdir -p "$SV_MEDIA_DIR/nums" "$SV_MEDIA_DIR/numdiff"
-printf '%s 0.95\n' Version two point one ships twenty-four fixes, not 25, for one thousand users, one hundred and five days, error four zero four, build 3 .5. > "$SV_MEDIA_DIR/nums/narration.wav"  # faster-whisper splits 3.5 as '3' '.5'
+printf '%s 0.95\n' h Version two point one ships twenty-four fixes, not 25, for one thousand users, one hundred and five days, error four zero four, build 3 .5. > "$SV_MEDIA_DIR/nums/narration.wav"  # faster-whisper splits 3.5 as '3' '.5'
 video numdiff 'Version 2.1 ships.' '[]' '[]'
-printf '%s 0.95\n' Version two point two ships. > "$SV_MEDIA_DIR/numdiff/narration.wav"
+printf '%s 0.95\n' h Version two point two ships. > "$SV_MEDIA_DIR/numdiff/narration.wav"
 run
 [ "$(state nums)" = checked ] || fail "spoken numbers reported as differing: $(hold nums)"
 grep -qF "'2.1' heard as '2.2'" <<< "$(hold numdiff)" || fail "a different spoken number not Held: $(state numdiff) $(hold numdiff)"

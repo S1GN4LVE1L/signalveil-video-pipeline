@@ -24,6 +24,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from svdb import PRIMARY_HOSTS, QUEUE, REPO, check_keywords, clean, cluster_sources, connect, domain, fetch, public_ip, schema_errors
 from reconcile import folder_for, rewrite_frontmatter
 from shotlist import HF, TEMPLATES, higgsfield_share, renderer, shot_errors
+from script_text import spoken_text
 
 SCRIPT_SCHEMA = json.loads((REPO / "schemas/script.schema.json").read_text())
 VERDICT_SCHEMA = json.loads((REPO / "schemas/verdicts.schema.json").read_text())
@@ -70,10 +71,6 @@ def norm(text):
     return re.sub(r"\s+", " ", text).strip()
 
 
-def spoken(s):
-    return norm(s["hook"]) + " " + norm(s["narration"])
-
-
 # --- 1. write
 def script_errors(s, rec):
     errs = schema_errors(SCRIPT_SCHEMA, s)
@@ -84,7 +81,8 @@ def script_errors(s, rec):
     errs += [f"source {c['source_url']} is not one of the Opportunity's" for c in s["claims"] if c["source_url"] not in rec["source_urls"]]
     errs += [f"Claim {n} is not cited" for n in range(1, len(rec["claims"]) + 1) if n not in cited]
     # #9 checks the Voiceover's transcript against these, so each must be said
-    errs += [f"{w!r} is not said in the hook or narration" for w in s["people"] + s["terms"] if norm(w) not in spoken(s)]
+    said = norm(spoken_text(s))
+    errs += [f"{w!r} is not said in the hook or narration" for w in s["people"] + s["terms"] if norm(w) not in said]
     return errs + shot_errors(s["shots"], len(rec["claims"]))
 
 
@@ -162,7 +160,7 @@ def judge(rec, s):
             return None, f"could not fetch {url}"
         sources[url] = page_text(body)
     claims = [{"claim": i, "text": c["text"], "source_url": c["source_url"]} for i, c in enumerate(s["claims"], 1)]
-    said = spoken(s)
+    said = norm(spoken_text(s))
     v = ask("judge", VERDICT_SCHEMA, lambda v: verdict_errors(v, claims, sources, said),
             narration={"hook": s["hook"], "narration": s["narration"]}, claims=claims,
             sources=[{"url": u, "text": t} for u, t in sources.items()])
