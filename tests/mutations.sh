@@ -485,6 +485,7 @@ m $P 'if m[1].lower() not in ("arxiv", "brucemiller"):' 'if True:' $ET "papers: 
 m $P 'if len({url.lower() for url, _, _ in found}) != 1:' 'if not found:' $ET "papers: a full text with two repos names none"
 m $P 'body = re.split(r"<section\b[^>]*\bltx_bibliography\b", body)[0]' 'pass' $ET "papers: a repo in the references is not the paper's"
 m $P 'return url if named or any(' 'return url if True or any(' $ET "papers: a tool the paper only uses is not its repo"
+m $P 'r"[^.]*\b(available|' 'r"|\b(available|' $ET "papers: a dataset or tool that is available is not its code"
 m $P '(?![\w-])", title' '", title' $ET "papers: the title starts with the repo's whole name"
 m $P 're.fullmatch(r"[\w./-]+", str(i.get("id", "")))' 'True' $ET "papers: only plain arXiv ids"
 m $P '"RADAR_HOME": str(home)' '"RADAR_HOME": str(STATE / "radar")' $ET "papers: its own radar state each day"

@@ -20,8 +20,11 @@ from svdb import STATE, TODAY, canonical, connect
 FETCH = os.environ.get("SV_ARXIV_FETCH") or str(pathlib.Path.home() / "projects/radar/bin/arxiv-fetch")
 GAP = float(os.environ.get("SV_ARXIV_GAP") or 3)
 READ, KEEP = 20, 6  # papers read (one or two arXiv pages each), papers added a day
-# what a paper says just before its own repo; a bare "code" would let "VS Code <link>" pass
-OWN = re.compile(r"\b(available|we release|released (at|on|under)|our (\w+ )?(code|artifact)|source code|open[- ]sourced? (under|at)|code:)|[\\\[]code\b", re.I)
+# what a paper says just before its own repo. "Available" alone would let a dataset or "vLLM, available at <link>" pass,
+# and a bare "code" would let "VS Code <link>" pass, so the sentence must say that its code is available.
+OWN = re.compile(r"\b(we release|our (\w+ )?(code|artifact)|code:)|[\\\[]code\b"
+                 r"|(\b(our|the|all|source|and)\b[^.]*?|(^|[.:]) )\b(code|implementation|software|artifacts?|scripts?|harness|suite|system)\b"
+                 r"[^.]*\b(available|released|open[- ]sourced?)\b", re.I)
 
 
 def log(msg):
