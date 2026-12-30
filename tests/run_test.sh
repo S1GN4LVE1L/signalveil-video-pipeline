@@ -12,6 +12,7 @@ q=$VAULT/VideoQueue s=demo-abc123
 mkdir -p "$q/pending" "$q/approved" "$SV_BIN"; touch "$t/steps"
 cat > "$SV_BIN/stage.sh" <<'S'
 #!/usr/bin/env bash
+[ "$1" != reconcile.py ] || [ ! -e "$T/unfiled" ] || exit 1
 [ "$1" = reconcile.py ] && exec python3 "$REPO/bin/reconcile.py"
 echo "${1%.py}" >> "$T/steps"
 [ ! -e "$T/stuck" ] || exit 1
@@ -49,7 +50,12 @@ expect "$("$repo/bin/run.sh")" "$s: proposed, waiting for your pick" "the list"
 expect "$(run)" "$s: waiting for your pick" "a new Video"
 expect "$(run)" "$s: waiting for your pick" "run again with no pick"
 expect "$(steps)" "" "steps run before the pick"
-approve; expect "$(run)" "$s: waiting for Gate 1" "picked"
+# the Founder's moves could not be read: no step may run on what the DB said before them
+approve; touch "$t/unfiled"
+run > /dev/null && fail "went on although reconcile failed"
+grep -q 'run: reconcile.py failed' "$t/err" || fail "no reason given for the failed reconcile: $(tail -3 "$t/err")"
+expect "$(steps)" "" "steps run after a failed reconcile"
+rm "$t/unfiled"; expect "$(run)" "$s: waiting for Gate 1" "picked"
 expect "$(run)" "$s: waiting for Gate 1" "run again with no approval"
 expect "$(steps)" "scripts " "steps run before Gate 1"
 # killed inside a step: the lock stays with the step until it ends, then the run goes on from the DB's state
@@ -75,4 +81,8 @@ expect "$(sql "SELECT publish_at = '' FROM packaging")" 1 "an empty publish_at"
 sql "UPDATE videos SET state = 'flagged', hold = 'its sources disagree', folder = 'flagged'"
 mkdir -p "$q/flagged"; mv "$q"/*/"$s.md" "$t/moved.md"; mv "$t/moved.md" "$q/flagged/$s.md"
 expect "$(run)" "$s: waiting for you: it is Held (its sources disagree)" "Held"
+# a state no step writes or takes stops the run with a reason
+sql "UPDATE videos SET state = 'assembled', hold = NULL"
+expect "$("$repo/bin/run.sh")" "$s: assembled, waiting for a fix: no step takes an assembled Video" "the list with an assembled Video"
+expect "$(run)" "$s: waiting for a fix: no step takes an assembled Video" "assembled"
 echo "run_test: ok"

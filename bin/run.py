@@ -24,8 +24,13 @@ BIN = pathlib.Path(os.environ.get("SV_BIN") or REPO / "bin")
 STEPS = ("scripts", "voice", "shots", "check", "assemble", "gate2", "distribute")
 NEXT = {"approved": "scripts", "scripted": "scripts", "stills_approved": "shots", "producing": "check", "checked": "assemble",
         "gate2_approved": "distribute"}
-WAITS = {"proposed": "your pick", "judged": "Gate 1", "stills_pending": "Stills approval", "flagged": "you: it is Held"}
+WAITS = {"proposed": "your pick", "judged": "Gate 1", "stills_pending": "Stills approval", "flagged": "you: it is Held",
+         "assembled": "a fix: no step takes an assembled Video"}  # the schema allows it; assemble.py goes straight to gate2_pending
 OVER = ("scheduled", "rejected", "failed")
+
+
+class Unfiled(Exception):
+    """reconcile.py failed twice (stage.sh's one retry)."""
 
 
 class Run(TypedDict, total=False):
@@ -79,7 +84,8 @@ def build(lock):
         return node
 
     def files(run):
-        stage("reconcile")
+        if stage("reconcile"):  # the DB may lack the Founder's moves, so no step may run on it; run again, it starts here
+            raise Unfiled
         return {}
 
     def wait(run):  # nothing before interrupt(): this node starts over when the run goes on
@@ -119,7 +125,10 @@ def main():
             at = app.get_state(thread)
             # new; stopped at a wait; or killed inside a step, which starts over
             go = {"slug": slug} if not at.next else Command(resume=True) if at.interrupts else None
-            out = app.invoke(go, thread, durability="sync")
+            try:
+                out = app.invoke(go, thread, durability="sync")
+            except Unfiled:
+                sys.exit("run: reconcile.py failed, so nothing more was run; see Attention, then run this again")
         for stop in out.get("__interrupt__", ()):
             print(f"{slug}: waiting for {stop.value['for']}{f' ({why})' if (why := stop.value['why']) else ''}")
         if not out.get("__interrupt__"):

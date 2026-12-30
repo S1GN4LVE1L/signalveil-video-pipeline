@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """chat-news.py and papers.py against a throwaway state folder, with canned pages in place of fetch(): no network, no model."""
-import contextlib, importlib, io, json, os, pathlib, sqlite3, sys, tempfile
+import contextlib, fcntl, importlib, io, json, os, pathlib, sqlite3, sys, tempfile, threading
 
 repo = pathlib.Path(__file__).resolve().parent.parent
 tmp = tempfile.TemporaryDirectory()
@@ -66,6 +66,31 @@ try:
 except SystemExit as e:
     check("not a JSON array" in str(e), True, f"prose refused with its reason ({e})")
 
+# links that are not text, not a URL or carry a password are left out; the rest of the reply still counts
+PAGES |= {"https://ok.example.info/1": "<title>One</title>", "https://ok.example.biz/2": "<title>Two</title>",
+          "https://me:hunter2@ok.example.biz/2": "<title>Two</title>", "https://token@ok.example.info/1": "<title>One</title>"}
+before = file.read_text()
+out, err = run(chat, json.dumps([{"title": "Secrets", "urls": ["https://me:hunter2@ok.example.biz/2", "https://token@ok.example.info/1"]}]))
+check((file.read_text(), "hunter2" in err, "token@" in err), (before, False, False), "links with a password or token: stored or logged")
+check([u for u, _ in asked if "@" in u], [], "links with a password or token requested")
+out, err = run(chat, json.dumps([{"title": "Odd", "urls": [{"href": "x"}, ["y"], "https://[bad/"]},
+                                 {"title": "Good", "urls": ["https://ok.example.info/1", "https://ok.example.biz/2"]}]))
+check(out.split(" entries")[0], "added 2", "entries added after a story of malformed links")
+
+# two imports at once: the second waits, then adds to what the first wrote
+kept = file.read_text()
+got, lock = [], open(file.parent / ".lock", "w")
+fcntl.flock(lock, fcntl.LOCK_EX)
+late = threading.Thread(target=lambda: got.append(entries.add("Late", [("s", ["https://late.example.info/1", "https://late.example.biz/2"])], print)))
+PAGES |= {"https://late.example.info/1": "<title>L1</title>", "https://late.example.biz/2": "<title>L2</title>"}
+late.start(); late.join(0.5)
+check(late.is_alive(), True, "an import waits for the one that is writing")
+file.write_text(json.dumps(json.loads(kept) + [{"id": -50, "feed": "F", "title": "First", "url": "https://first.example.com/x", "excerpt": "e"}]))
+lock.close(); late.join(10)
+check(([e["id"] for e in json.loads(file.read_text())][-3:], got), ([-50, -51, -52], [2]), "both imports' entries")
+file.write_text(kept)
+asked.clear()
+
 # --- papers.py: radar's list, best score first; a paper with a GitHub repo becomes two entries, one without is left out
 ITEMS = [{"n": 1, "id": "2612.00001", "score": 3}, {"n": 2, "id": "2612.00002", "score": 9}, {"n": 3, "id": "2612.00003", "score": 5},
          {"n": 4, "id": "2612.00004", "score": 4}, {"id": "2612.00009", "seen_only": True}, {"n": 5, "id": "../../x?y", "score": 99}]
@@ -87,9 +112,9 @@ PAGES |= {
 papers.connect().execute("INSERT INTO seen_urls VALUES ('https://arxiv.org/abs/2612.00001', '2026-12-20', 'o')")
 asked.clear()
 out, err = run(papers)
-new = json.loads(file.read_text())[3:]
+new = json.loads(file.read_text())[5:]
 check([(e["id"], e["feed"], e["title"], e["url"]) for e in new],
-      [(-3, "arXiv", "Agents leak", "https://arxiv.org/abs/2612.00002"), (-4, "arXiv", "GitHub - acme/leak", "https://github.com/acme/leak")],
+      [(-5, "arXiv", "Agents leak", "https://arxiv.org/abs/2612.00002"), (-6, "arXiv", "GitHub - acme/leak", "https://github.com/acme/leak")],
       "a paper and its repo, on 2 domains")
 check(new[0]["excerpt"], "We test 5 agents.", "the abstract as the excerpt")
 check("links no GitHub repo: https://arxiv.org/abs/2612.00003" in err, True, "a paper without code reported as left out")
