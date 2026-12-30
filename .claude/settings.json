@@ -1,0 +1,59 @@
+{
+  "permissions": {
+    "allow": [
+      "Read",
+      "Write",
+      "Edit",
+      "WebSearch",
+      "Bash(wc:*)",
+      "Bash(sort:*)",
+      "Bash(du:*)",
+      "Bash(mkdir:*)",
+      "Bash(git status:*)",
+      "Bash(git log:*)",
+      "Bash(git diff:*)",
+      "Bash(git show:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(python3 -m py_compile:*)",
+      "Bash(npm --prefix video ci:*)",
+      "Bash(npm --prefix video run lint:*)",
+      "Bash(git branch --show-current)",
+      "Bash(bash tests/*_test.sh)",
+      "Bash(bash tests/mutations.sh)",
+      "Bash(bash .claude/scripts/verify-bootstrap.sh)"
+    ],
+    "deny": [
+      "Bash(*npm install -g*)",
+      "Bash(*npm i -g*)",
+      "Bash(*yarn global add*)",
+      "Bash(*pnpm add -g*)",
+      "Bash(*curl*|*bash*)",
+      "Bash(*curl*|*sh*)",
+      "Bash(*wget*|*bash*)",
+      "Bash(*wget*|*sh*)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Task|Agent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/scripts/hooks/track-agent.sh\""
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/scripts/hooks/maintain-memory.sh\""
+          }
+        ]
+      }
+    ]
+  }
+}

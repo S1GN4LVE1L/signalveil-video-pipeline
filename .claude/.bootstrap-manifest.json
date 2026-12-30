@@ -1,0 +1,120 @@
+{
+  "version": "9.2.0",
+  "generated": "2026-12-30T19:55:11Z",
+  "files": {
+    "agents/analyst.md": {
+      "source": "template"
+    },
+    "agents/devops.md": {
+      "source": "template"
+    },
+    "agents/python-architect.md": {
+      "source": "template"
+    },
+    "agents/python-developer.md": {
+      "source": "template"
+    },
+    "agents/python-reviewer.md": {
+      "source": "template"
+    },
+    "agents/python-test-developer.md": {
+      "source": "template"
+    },
+    "agents/qa-engineer.md": {
+      "source": "template"
+    },
+    "agents/storage-architect.md": {
+      "source": "template"
+    },
+    "agents/typescript-architect.md": {
+      "source": "template"
+    },
+    "agents/typescript-developer.md": {
+      "source": "template"
+    },
+    "agents/typescript-reviewer.md": {
+      "source": "template"
+    },
+    "agents/typescript-test-developer.md": {
+      "source": "template"
+    },
+    "pipelines/api-docs.md": {
+      "source": "template"
+    },
+    "pipelines/brainstorm.md": {
+      "source": "template"
+    },
+    "pipelines/fix-code.md": {
+      "source": "template"
+    },
+    "pipelines/full-feature.md": {
+      "source": "template"
+    },
+    "pipelines/new-code.md": {
+      "source": "template"
+    },
+    "pipelines/qa-docs.md": {
+      "source": "template"
+    },
+    "pipelines/review.md": {
+      "source": "template"
+    },
+    "pipelines/tests.md": {
+      "source": "template"
+    },
+    "scripts/verify-bootstrap.sh": {
+      "source": "template"
+    },
+    "skills/architecture/SKILL.md": {
+      "source": "template"
+    },
+    "skills/code-style/SKILL.md": {
+      "source": "template"
+    },
+    "skills/memory/SKILL.md": {
+      "source": "template"
+    },
+    "skills/p/SKILL.md": {
+      "source": "template"
+    },
+    "skills/pipeline/SKILL.md": {
+      "source": "template"
+    },
+    "skills/storage/SKILL.md": {
+      "source": "template"
+    },
+    "skills/testing/SKILL.md": {
+      "source": "template"
+    }
+  },
+  "hashes": {
+    "agents/analyst.md": "sha256:aa5b99cb71ed14f6329895a7a807d42c8dbf5ce1f7955b9253dc5f40ca434573",
+    "agents/devops.md": "sha256:32035654aab2e27118b06f6197f9780b33cfb3aab93ecee676d4fcb67ccb7542",
+    "agents/python-architect.md": "sha256:b2f4b2c3da75e534a266f1459f92170dd702191a1f112df96ea7d32b6c32f82c",
+    "agents/python-developer.md": "sha256:b5b75b0659ef73908f903cc4efce48ecdfd6b4e46269751892c93b2b1bbd6eb5",
+    "agents/python-reviewer.md": "sha256:ad24314d0e1f887f9b9ade063c042804563fd65a1dd2435c34dac6d7e6d2c230",
+    "agents/python-test-developer.md": "sha256:59e6c0d26f53116223055b887f877061bdda50c7b196c6f4d4b6e0aea02bd60b",
+    "agents/qa-engineer.md": "sha256:d86cdbe16fd125b76ee8637a5f8ee0a012e0dd8e7829450712a6f664dfb24248",
+    "agents/storage-architect.md": "sha256:84da686678d1434ce188c7c291be6e93e64b90ceb68917e3382731916885b1a7",
+    "agents/typescript-architect.md": "sha256:b48e0ea1a6fcfd361fc3a87c649167566ee62536771381012516273a86659e5d",
+    "agents/typescript-developer.md": "sha256:ee629dfa5ef595e7444c50e69966d4fb25e9aded47df3bb0eb06b57cbe422e2a",
+    "agents/typescript-reviewer.md": "sha256:5f8987b9a4fe1d03cc94fd6add85257a05444ea5b6109b8a47e28275270a9aac",
+    "agents/typescript-test-developer.md": "sha256:46ba4b1eeca526589cd33b04f006c7d9ee5ee069cff0c0b1a8251698575b108a",
+    "pipelines/api-docs.md": "sha256:08a9bd3219b84efdcf06618b5a49d26d9eb5cb28800dd267ea4afcebf9ba9390",
+    "pipelines/brainstorm.md": "sha256:9428ce3f72c8418d7dc9be6d4a7a4dfc54a28b53ac9ab1a866f9fc6c7bf4c46d",
+    "pipelines/fix-code.md": "sha256:6f544fb7cdb60e0dd9fad98ff65411bd9fe77c02c287a4e2eb5b7ec43358ee2f",
+    "pipelines/full-feature.md": "sha256:0572d500c54f73e11550a081b4719228ea70a5f8fc646ad667b98e3d75df0248",
+    "pipelines/new-code.md": "sha256:c96bac128477e50801fbaf73dfe57d4abbc3a3cb080b1732e170587cadb0e39c",
+    "pipelines/qa-docs.md": "sha256:375935a96a324d0f9da6b228893946080a970760c1531074ca7188d66a56b5de",
+    "pipelines/review.md": "sha256:e5555b05c18a402685a0834a9dfb06b93e4810140732b747784f197f1823f888",
+    "pipelines/tests.md": "sha256:d258168864a8a6c58a16951eefb6c6dd9e1b94c075df6215766c5a0ca8b4ffbc",
+    "scripts/verify-bootstrap.sh": "sha256:2f15c1a862482178ad18d8cd1803dd5992ca174750977f2215f048c845785ad3",
+    "skills/architecture/SKILL.md": "sha256:ee83a188a9641e5e710ac6280d6c85eabc6fa11ab19dad96d1d08fa82237fd0a",
+    "skills/code-style/SKILL.md": "sha256:04a6ad357f1d266b9bb1db263c302d47fd16040cd556548b5e8e93e80307a3db",
+    "skills/memory/SKILL.md": "sha256:e68198ebf1d2c08bd970a347a77127eab2011aa9fb79ac466aca452c3a2f7ff8",
+    "skills/p/SKILL.md": "sha256:c7e84778a680d56c7dc47865e3eb12ea83a889f2d41ff044deee4d43ebe872b8",
+    "skills/pipeline/SKILL.md": "sha256:650bd1ad26c0e3d1b124fcaea9b9b2d5b619132e7dee118e7ab29c9bfe575c8b",
+    "skills/storage/SKILL.md": "sha256:02818d7a16d1eae4d6dabf26a0e102077ecde6f0573b91c68d9229b3b7c97803",
+    "skills/testing/SKILL.md": "sha256:7cdc2e659cbd866ca3f0c229c65830b105adb8b7c2200f602a7a914a87bf9332"
+  }
+}

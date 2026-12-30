@@ -1,0 +1,7 @@
+# Runtime files: this repo is public, so logs, session notes and pipeline output stay local.
+.cache/
+output/
+memory/sessions/
+memory/usage.jsonl
+memory/.hook-errors.log
+settings.local.json
