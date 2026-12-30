@@ -107,12 +107,40 @@ check([(e["id"], e["feed"], e["title"], e["url"]) for e in new],
       [(-3, "arXiv", "Agents leak", "https://arxiv.org/abs/2612.00002"), (-4, "arXiv", "GitHub - acme/leak", "https://github.com/acme/leak")],
       "a paper and its repo, on 2 domains")
 check(new[0]["excerpt"], "We test 5 agents.", "the abstract as the excerpt")
-check("links no GitHub repo: https://arxiv.org/abs/2612.00003" in err, True, "a paper without code reported as left out")
-check([u for u, _ in asked], ["https://arxiv.org/abs/2612.00002", "https://arxiv.org/abs/2612.00003", "https://arxiv.org/abs/2612.00004", "https://github.com/acme/leak"],
+check("names no GitHub repo of its own: https://arxiv.org/abs/2612.00003" in err, True, "a paper without code reported as left out")
+check([u for u, _ in asked], ["https://arxiv.org/abs/2612.00002", "https://arxiv.org/abs/2612.00003", "https://arxiv.org/html/2612.00003", "https://arxiv.org/abs/2612.00004", "https://github.com/acme/leak"],
       "pages read: best score first, each once, no seen paper, no odd id")
 check(ran.read_text(), f"{state}/radar/2026-12-26\n", "radar's own state left alone")
 check(run(papers)[0].split(" entries")[0], "added 0", "entries added by a second run")
 check(ran.read_text().count("\n"), 1, "times arXiv was asked in a day")
+
+# the full text names the authors' own repo: one repo outside the references, said to be the paper's code or named in its title
+BIB = '<section id="bib" class="ltx_bibliography"><a href="https://github.com/cited/tool">t</a></section>'
+A = "https://github.com/acme/bench"
+for page, title, want, what in [
+    (f'<p>Our code is available at <a href="{A}">{A}</a>.</p>{BIB}{FOOT}<a href="https://github.com/brucemiller/LaTeXML">', "T", A, "code said to be available"),
+    (f"<p>\\code {A}.git</p>{BIB}", "T", A, "a link that is plain text"),
+    (f'<p>Agents fail.<a href="{A}">1</a></p>', "Benchmarks of agents fail", None, "a longer word at the start of the title"),
+    (f'<p>Agents fail.<a href="{A}/tree/main">1</a></p>', "BENCH: agents fail", A, "the repo's name in the title"),
+    (f'<p>We scan with Semgrep.<a href="{A}">1</a></p>{BIB}', "T", None, "a tool the paper only uses"),
+    (f'<p>We run Claude Code <a href="{A}">1</a> on it.</p>{BIB}', "T", None, "a tool with code in its name"),
+    (f'<p>We run vLLM, available at <a href="{A}">1</a>.</p>', "T", None, "a tool that is available"),
+    (f'<p>We run Claude Code, available at <a href="{A}">1</a>.</p>', "T", None, "an available tool with code in its name"),
+    (f'<p>The parser is Semgrep, released under MIT at <a href="{A}">1</a>.</p>', "T", None, "a tool that is released"),
+    (f'<p>The dataset is available at <a href="{A}">1</a>.</p>', "T", None, "a dataset"),
+    (f'<p>Agents fail. Code and data are available at <a href="{A}">1</a>.</p>', "T", A, "a sentence that starts with code"),
+    (f'<p>The system is open source under the MIT license at <a href="{A}">1</a>.</p>', "T", A, "the paper's system is open source"),
+    (f'<p>Our code is available.</p>{BIB}', "T", None, "a repo only in the references"),
+    (f'<p>Our code: <a href="{A}">x</a>. Baseline code: <a href="https://github.com/other/base">y</a></p>', "T", None, "two repos"),
+    (f'<p>Our code: <a href="{A}">x</a>, mirrored at <a href="https://github.com/Acme/Bench">y</a></p>', "T", A, "one repo in two spellings"),
+]:
+    check(papers.own_repo(page, title), want, f"own_repo: {what}")
+file.write_text(kept := file.read_text())
+PAGES |= {"https://arxiv.org/html/2612.00003": f"<p>Our code is available at {A}</p>", A: "<title>GitHub - acme/bench</title>"}
+check(run(papers)[0].split(" entries")[0], "added 2", "entries of a paper whose full text names its repo")
+check([e["url"] for e in json.loads(file.read_text())[-2:]], ["https://arxiv.org/abs/2612.00003", A], "the paper's page and its repo")
+del PAGES["https://arxiv.org/html/2612.00003"]
+file.write_text(kept)
 
 (state / "radar/2026-12-26/state/arxiv.pending.json").unlink()
 fetcher.write_text(f"#!{sys.executable}\nraise SystemExit(3)\n")
