@@ -12,7 +12,7 @@ q=$VAULT/VideoQueue s=demo-abc123
 mkdir -p "$q/pending" "$q/approved" "$SV_BIN"; touch "$t/steps"
 cat > "$SV_BIN/stage.sh" <<'S'
 #!/usr/bin/env bash
-[ "$1" != reconcile.py ] || [ ! -e "$T/unfiled" ] || exit 1
+[ "$1" = reconcile.py ] && [ -e "$T/unfiled" ] && exit 1
 [ "$1" = reconcile.py ] && exec python3 "$REPO/bin/reconcile.py"
 echo "${1%.py}" >> "$T/steps"
 [ ! -e "$T/stuck" ] || exit 1
@@ -50,12 +50,7 @@ expect "$("$repo/bin/run.sh")" "$s: proposed, waiting for your pick" "the list"
 expect "$(run)" "$s: waiting for your pick" "a new Video"
 expect "$(run)" "$s: waiting for your pick" "run again with no pick"
 expect "$(steps)" "" "steps run before the pick"
-# the Founder's moves could not be read: no step may run on what the DB said before them
-approve; touch "$t/unfiled"
-run > /dev/null && fail "went on although reconcile failed"
-grep -q 'run: reconcile.py failed' "$t/err" || fail "no reason given for the failed reconcile: $(tail -3 "$t/err")"
-expect "$(steps)" "" "steps run after a failed reconcile"
-rm "$t/unfiled"; expect "$(run)" "$s: waiting for Gate 1" "picked"
+approve; expect "$(run)" "$s: waiting for Gate 1" "picked"
 expect "$(run)" "$s: waiting for Gate 1" "run again with no approval"
 expect "$(steps)" "scripts " "steps run before Gate 1"
 # killed inside a step: the lock stays with the step until it ends, then the run goes on from the DB's state
@@ -71,7 +66,11 @@ expect "$(steps)" "scripts voice shots " "voice made once although its run was k
 approve; touch "$t/stuck"
 expect "$(run)" "$s: waiting for a fix: its last step did not move it, see Attention" "a stuck step"
 expect "$(steps)" "scripts voice shots shots " "a stuck step run once"
-rm "$t/stuck"; expect "$(run)" "$s: waiting for Gate 2" "fixed"
+# reconcile.py failing stops the run too: the Founder's last move may not be read yet
+rm "$t/stuck"; touch "$t/unfiled"
+expect "$(run)" "$s: waiting for a fix: reconcile.py failed, see Attention" "a failed reconcile"
+expect "$(steps)" "scripts voice shots shots " "no step after a failed reconcile"
+rm "$t/unfiled"; expect "$(run)" "$s: waiting for Gate 2" "fixed"
 expect "$(run)" "$s: waiting for Gate 2" "run again at Gate 2"
 approve; expect "$(run)" "$s: scheduled" "approved at Gate 2"
 expect "$(steps)" "scripts voice shots shots shots check assemble gate2 distribute " "every step, in order"
@@ -81,8 +80,7 @@ expect "$(sql "SELECT publish_at = '' FROM packaging")" 1 "an empty publish_at"
 sql "UPDATE videos SET state = 'flagged', hold = 'its sources disagree', folder = 'flagged'"
 mkdir -p "$q/flagged"; mv "$q"/*/"$s.md" "$t/moved.md"; mv "$t/moved.md" "$q/flagged/$s.md"
 expect "$(run)" "$s: waiting for you: it is Held (its sources disagree)" "Held"
-# a state no step writes or takes stops the run with a reason
+# a state no step takes is said, not a crash
 sql "UPDATE videos SET state = 'assembled', hold = NULL"
-expect "$("$repo/bin/run.sh")" "$s: assembled, waiting for a fix: no step takes an assembled Video" "the list with an assembled Video"
-expect "$(run)" "$s: waiting for a fix: no step takes an assembled Video" "assembled"
+expect "$(run)" "$s: waiting for a fix by hand: no step takes a Video in this state" "assembled"
 echo "run_test: ok"

@@ -467,17 +467,19 @@ m $V 'if VOICE["provider"] == "kokoro":' 'if False:' $VT "voice: Kokoro by choic
 # --- first build: entries from a chat and from arXiv, model calls, README sources, the LangGraph run
 E=lib/entries.py P=bin/papers.py M=lib/model_call.py U=bin/run.py ET=tests/python_test.sh MT=tests/model_call_test.sh UT=tests/run_test.sh
 m $E 'if len({domain(u) for u in loaded}) < 2:' 'if not loaded:' $ET "entries: 2 domains or no story"
-m $E 're.fullmatch(r"https://[^\s\"\\<>]+", url)' 'True' $ET "entries: only plain https links"
+m $E 're.fullmatch(r"https://[^\s\"\\<>/?#@]+([/?#][^\s\"\\<>]*)?", url)' 'True' $ET "entries: only plain https links"
+m $E '/?#@]+(' '/?#]+(' $ET "entries: no link with a user name or password"
+m $E 'isinstance(url, str) and (pages' '(pages' $ET "entries: a link that is no string is left out"
+m $E 'fcntl.flock(lock, fcntl.LOCK_EX)' 'pass' $ET "entries: one import at a time"
+m $E 're.sub(r"//[^/]*@", "//", str(url))' 'str(url)' $ET "entries: no password in the log"
+m $L '    try:
+        u = urllib.parse.urlsplit(url)
+        if not u.hostname' '    u = urllib.parse.urlsplit(url)
+    try:
+        if not u.hostname' $ET "public_ip: a bad host is refused, not a crash"
 m $E 'pin=ip)) or None' 'pin=None)) or None' $ET "entries: requests pinned to the checked address"
 m $E 'if key not in have:' 'if True:' $ET "entries: a page added once"
 m $E 'min([0, *(e["id"]' 'max([0, *(e["id"]' $ET "entries: ids below 0"
-m $E 'if "@" in urllib.parse.urlsplit(url).netloc:' 'if urllib.parse.urlsplit(url).netloc == "":' $ET "entries: no link with a password or token"
-m $E 'except ValueError:  # bad brackets' 'except KeyError:' $ET "entries: a malformed link does not end the import"
-m $E 'isinstance(url, str) and ((pages' '((pages' $ET "entries: a link that is not text does not end the import"
-m $E 're.sub(r"//[^/]*@", "//", str(url))' 'str(url)' $ET "entries: no password in the log"
-m $E 'fcntl.flock(lock, fcntl.LOCK_EX)' 'pass' $ET "entries: one import writes at a time"
-m $U 'if stage("reconcile"):' 'if stage("reconcile") and False:' $UT "run: a failed reconcile stops the run"
-m $U '"assembled": "a fix: no step takes an assembled Video"' '' $UT "run: an assembled Video stops the run"
 m $P 'if canonical(url) in seen:' 'if False:' $ET "papers: a seen paper is not read again"
 m $P 'if owner.lower() != "arxiv":' 'if True:' $ET "papers: arXiv's own repo is not the paper's"
 m $P 're.fullmatch(r"[\w./-]+", str(i.get("id", "")))' 'True' $ET "papers: only plain arXiv ids"
@@ -494,6 +496,9 @@ m $U 'fcntl.LOCK_EX | fcntl.LOCK_NB' 'fcntl.LOCK_SH | fcntl.LOCK_NB' $UT "run: o
 m $U ', pass_fds=(lock,)' '' $UT "run: a killed run's step keeps the lock"
 m $U 'place(v) != run.get("before")' 'True' $UT "run: a step that moves nothing stops the run"
 m $U '            if due(v) != name:' '            if False:' $UT "run: a finished step is not repeated after a kill"
+m $U '{"unfiled": stage("reconcile") != 0}' '{"unfiled": stage("reconcile") == 99}' $UT "run: a failed reconcile stops the run"
+m $U ',
+         "assembled": "a fix by hand: no step takes a Video in this state"' '' $UT "run: a state no step takes is said"
 m $U 'Command(resume=True) if at.interrupts else None' 'None' $UT "run: goes on from where it stopped"
 
 # --- mutations.sh itself

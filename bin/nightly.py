@@ -4,7 +4,7 @@
   14 newest are kept;
 - retention, only for Videos in state `scheduled` (past Gate 2 and on YouTube): their work files (all but final.mp4 in
   $SV_MEDIA_DIR/<slug>/) more than 7 days (local dates) after they were scheduled (at or after the Gate 2 pass), final.mp4 more than
-  90 days after its publish_at. A private draft has none, so its final.mp4 is kept. Env: see lib/svdb.py.
+  90 days after its publish_at. A private draft (empty publish_at) keeps its final.mp4. Env: see lib/svdb.py.
 """
 import contextlib, pathlib, shutil, sqlite3, sys
 

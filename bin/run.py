@@ -7,7 +7,7 @@ opportunities.db still owns every state (ADR 0002): each decision reads it anew,
 is picked up where it is. Each step is the pipeline's own, run through bin/stage.sh, which retries it once and logs it; a step
 takes every Video in its state, not only this one. After each step reconcile.py files the Video and reads the Founder's moves.
 It holds advance.sh's lock while it runs, and so does the step it started if it is killed, so no step runs twice at once.
-A step that ran without moving the Video stops the run instead of repeating. Env: see lib/svdb.py; SV_BIN (steps, tests only).
+A step that ran without moving the Video stops the run instead of repeating, and so does a failed reconcile.py. Env: see lib/svdb.py; SV_BIN (steps, tests only).
 """
 import fcntl, os, pathlib, subprocess, sys
 from typing import TypedDict
@@ -25,17 +25,14 @@ STEPS = ("scripts", "voice", "shots", "check", "assemble", "gate2", "distribute"
 NEXT = {"approved": "scripts", "scripted": "scripts", "stills_approved": "shots", "producing": "check", "checked": "assemble",
         "gate2_approved": "distribute"}
 WAITS = {"proposed": "your pick", "judged": "Gate 1", "stills_pending": "Stills approval", "flagged": "you: it is Held",
-         "assembled": "a fix: no step takes an assembled Video"}  # the schema allows it; assemble.py goes straight to gate2_pending
+         "assembled": "a fix by hand: no step takes a Video in this state"}
 OVER = ("scheduled", "rejected", "failed")
-
-
-class Unfiled(Exception):
-    """reconcile.py failed twice (stage.sh's one retry)."""
 
 
 class Run(TypedDict, total=False):
     slug: str
     before: str  # where the Video was when the last step started
+    unfiled: bool  # reconcile.py failed: the Founder's moves are not read yet
 
 
 def video(slug):
@@ -66,6 +63,8 @@ def route(run):
     v = video(run["slug"])
     if v["state"] in OVER:
         return END
+    if run.get("unfiled"):
+        return "wait"
     return due(v) if due(v) and place(v) != run.get("before") else "wait"  # the same place: the step ran and nothing moved
 
 
@@ -84,13 +83,12 @@ def build(lock):
         return node
 
     def files(run):
-        if stage("reconcile"):  # the DB may lack the Founder's moves, so no step may run on it; run again, it starts here
-            raise Unfiled
-        return {}
+        return {"unfiled": stage("reconcile") != 0}
 
     def wait(run):  # nothing before interrupt(): this node starts over when the run goes on
         v = video(run["slug"])
-        interrupt({"for": waiting(v) or "a fix: its last step did not move it, see Attention", "why": v["hold"]})
+        stuck = "reconcile.py failed" if run.get("unfiled") else "its last step did not move it"
+        interrupt({"for": f"a fix: {stuck}, see Attention" if run.get("unfiled") or not waiting(v) else waiting(v), "why": v["hold"]})
         return {"before": ""}
 
     g = StateGraph(Run)
@@ -125,10 +123,7 @@ def main():
             at = app.get_state(thread)
             # new; stopped at a wait; or killed inside a step, which starts over
             go = {"slug": slug} if not at.next else Command(resume=True) if at.interrupts else None
-            try:
-                out = app.invoke(go, thread, durability="sync")
-            except Unfiled:
-                sys.exit("run: reconcile.py failed, so nothing more was run; see Attention, then run this again")
+            out = app.invoke(go, thread, durability="sync")
         for stop in out.get("__interrupt__", ()):
             print(f"{slug}: waiting for {stop.value['for']}{f' ({why})' if (why := stop.value['why']) else ''}")
         if not out.get("__interrupt__"):
