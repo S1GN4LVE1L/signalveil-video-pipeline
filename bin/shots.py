@@ -11,7 +11,13 @@ plans/issue-8-shots.md).
 Each call is priced from config, checked against the per-Short, daily and monthly caps, reserved in api_calls
 (`higgsfield_credits`) and logged in `spend`, corrected to the credits the reply names. At most 3 attempts per Shot and
 step; after that, or past the per-Short cap, the Shot falls back to a local card. Both write Attention (SHOTS-<slug>), as
-does a daily or monthly cap, which leaves the Video waiting for the next run. Result URLs go through the SSRF guard.
+does a daily or monthly cap, which leaves the Video waiting for the next run. Only a reply that names a failed job is tried
+again: after any other end without a saved result the call may have been submitted, so its credits stay booked and the
+Shot waits until the Founder has looked the job up in Higgsfield and runs one of
+  shots.py settle <slug> <shot> none             never submitted: the credits are freed
+  shots.py settle <slug> <shot> failed           submitted and failed: the credits stay booked, it counts as an attempt
+  shots.py settle <slug> <shot> <job id> <url>   made: its result is saved and used
+Result URLs go through the SSRF guard.
 Media goes to $SV_MEDIA_DIR/<slug>/. Env: see lib/svdb.py, SV_SCORING, SV_SHOTS.
 """
 import json, os, pathlib, re, sys
@@ -26,7 +32,9 @@ from shotlist import ANIMATED, HF, HIGGSFIELD, num, price, renderer, shot_errors
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 FELL_BACK = "is a local card instead of Higgsfield"
 OVER = "over"
+UNKNOWN = "unknown"
 WAITS = "Higgsfield waits: "
+FOR_YOU = "waits for you"
 IN_PRODUCTION = ("gate1_approved", "stills_pending", "stills_approved", "producing")
 
 
@@ -54,16 +62,39 @@ def over_cap(db, slug, est):
     return None
 
 
-def book(db, credits):
+def book(db, credits, day=TODAY):
     db.execute("INSERT INTO api_calls (day, api, n) VALUES (?, 'higgsfield_credits', ?) ON CONFLICT DO UPDATE SET n = n + excluded.n",
-               (TODAY, credits))
+               (day, credits))
 
 
-def call(db, slug, n, step, shot, still_job, out):
-    """One reserved, logged Production worker call: the job id when its result is saved at out, OVER when Higgsfield's
-    quote was above the price given (nothing generated, nothing charged), else None."""
+def media(slug, n, step):
+    return MEDIA / slug / (f"shot-{n}-still.png" if step == "still" else f"shot-{n}.mp4")
+
+
+def save(db, slug, n, step, job, url):
+    """Fetches a finished job's result through the SSRF guard and gives it to the Shot; False when it can't be used."""
+    if not (isinstance(url, str) and re.fullmatch(r"https://[^\s\"\\<>]+", url) and (ip := public_ip(url))):
+        log(f"{slug} Shot {n} {step}: unusable result URL: {str(url)[:200]!r}")
+        return False
+    body = fetch(url, max_bytes=HF["max_bytes"], pin=ip, binary=True)
+    if not body:
+        log(f"{slug} Shot {n} {step}: could not fetch {url} (or it is over {HF['max_bytes']} bytes)")
+        return False
+    out = media(slug, n, step)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(body)
+    if step == "still":
+        db.execute("UPDATE shots SET still_job = ?, still_file = ? WHERE slug = ? AND n = ?", (job, str(out), slug, n))
+    else:
+        db.execute("UPDATE shots SET clip_file = ? WHERE slug = ? AND n = ?", (str(out), slug, n))
+    return True
+
+
+def call(db, slug, n, step, shot, still_job):
+    """One reserved, logged Production worker call: the job id when its result is saved, OVER when Higgsfield's quote was
+    above the price given (nothing generated, nothing charged), None when its job failed, else UNKNOWN."""
     est = price(step, shot)
-    spend_id = db.execute("INSERT INTO spend (slug, shot, step, credits) VALUES (?, ?, ?, ?)", (slug, n, step, est)).lastrowid
+    spend_id = db.execute("INSERT INTO spend (slug, shot, step, credits, day) VALUES (?, ?, ?, ?, ?)", (slug, n, step, est, TODAY)).lastrowid
     book(db, est)
     reply = worker("production", worker_input(step, shot, still_job))
     try:  # the reply's first {...}: a model may fence it or add a sentence
@@ -72,7 +103,7 @@ def call(db, slug, n, step, shot, still_job, out):
     except (ValueError, AttributeError):
         got = {}
     credits = got.get("credits")
-    job, url = got.get("job_id"), got.get("url")
+    job = got.get("job_id")
     job = job if isinstance(job, str) and UUID.fullmatch(job) else None
     if got.get("error") == "over cap" and not job:  # quoted, not generated: no charge, and retrying quotes the same
         db.execute("DELETE FROM spend WHERE id = ?", (spend_id,))
@@ -83,45 +114,55 @@ def call(db, slug, n, step, shot, still_job, out):
         db.execute("UPDATE spend SET credits = ? WHERE id = ?", (credits, spend_id))
         book(db, credits - est)
     db.execute("UPDATE spend SET job_id = ? WHERE id = ?", (job, spend_id))
-    if not (job and isinstance(url, str) and re.fullmatch(r"https://[^\s\"\\<>]+", url) and (ip := public_ip(url))):
-        log(f"{slug} Shot {n} {step}: unusable reply: {(reply or '')[:200]!r}")
-        return None
-    body = fetch(url, max_bytes=HF["max_bytes"], pin=ip, binary=True)
-    if not body:
-        log(f"{slug} Shot {n} {step}: could not fetch {url} (or it is over {HF['max_bytes']} bytes)")
-        return None
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(body)
-    return job
+    failed = job and got.get("error")
+    if not failed and not (job and save(db, slug, n, step, job, got.get("url"))):
+        log(f"{slug} Shot {n} {step}: outcome unknown: {(reply or '')[:200]!r}")
+        return UNKNOWN
+    db.execute("UPDATE spend SET settled = 1 WHERE id = ?", (spend_id,))
+    if failed:
+        log(f"{slug} Shot {n} {step}: job {job} failed: {str(got['error'])[:200]!r}")
+    return None if failed else job
+
+
+def unsettled(db, slug, n):
+    return db.execute("SELECT * FROM spend WHERE slug = ? AND shot = ? AND NOT settled ORDER BY id", (slug, n)).fetchone()
+
+
+def ask(db, slug, n, shot):
+    """The Attention item of a Shot whose last call has no known outcome."""
+    r = unsettled(db, slug, n)
+    job = f", job {r['job_id']}" if r["job_id"] else ""
+    wait(db, slug, f"Shot {n} ({shot['type']}) {FOR_YOU}: Higgsfield may have made its {r['step']} ({num(r['credits'])} credits stay booked{job}). "
+                   f"Look it up in Higgsfield, then run `bin/shots.py settle {slug} {n}` with `none` (never submitted), `failed`, or its job id and result URL",
+         f"Shot {n} (%) {FOR_YOU}%")
 
 
 def make(db, slug, n, step, shot):
-    """Makes one Shot's Still or animation: True when made, False when it fell back, None when a cap makes it wait."""
+    """Makes one Shot's Still or animation: True when made, False when it fell back, None when it waits: for a cap or for the Founder."""
     still = db.execute("SELECT still_job FROM shots WHERE slug = ? AND n = ?", (slug, n)).fetchone()["still_job"]
-    out = MEDIA / slug / (f"shot-{n}-still.png" if step == "still" else f"shot-{n}.mp4")
+    if unsettled(db, slug, n):  # it may have been submitted: never submit it again
+        return ask(db, slug, n, shot)
     # spec story 34: at most 3 attempts per Shot, its Still and animation together
     while (tries := total(db, "SELECT count(*) FROM spend WHERE slug = ? AND shot = ?", slug, n)) < HF["max_attempts"]:
         if capped := over_cap(db, slug, price(step, shot)):
             if capped[0] != "per-Short":  # a new day or month frees it
-                wait(db, slug, f"{WAITS}{capped[1]}; tried again on the next run")
+                wait(db, slug, f"{WAITS}{capped[1]}; tried again on the next run", f"{WAITS}%")
                 return None
             return fall_back(db, slug, n, shot, capped[1])
-        job = call(db, slug, n, step, shot, still, out)
+        job = call(db, slug, n, step, shot, still)
         if job == OVER:
             return fall_back(db, slug, n, shot, f"Higgsfield's {step} price is over the {num(price(step, shot))} credits in config")
+        if job == UNKNOWN:
+            return ask(db, slug, n, shot)
         if job:
-            if step == "still":
-                db.execute("UPDATE shots SET still_job = ?, still_file = ? WHERE slug = ? AND n = ?", (job, str(out), slug, n))
-            else:
-                db.execute("UPDATE shots SET clip_file = ? WHERE slug = ? AND n = ?", (str(out), slug, n))
             return True
     return fall_back(db, slug, n, shot, f"{tries} attempts used, the last {step} failed")
 
 
-def wait(db, slug, message):
-    """One open wait item per Video, kept current, never a new one each run (reconcile runs every 15 minutes)."""
+def wait(db, slug, message, like):
+    """One open wait item per Video and reason (like matches it), kept current, never a new one each run (reconcile runs every 15 minutes)."""
     if not db.execute("UPDATE attention SET message = ? WHERE slug = ? AND message LIKE ? AND resolved_at IS NULL",
-                      (message, f"SHOTS-{slug}", WAITS + "%")).rowcount:
+                      (message, f"SHOTS-{slug}", like)).rowcount:
         attention(db, slug, message)
 
 
@@ -177,6 +218,29 @@ def advance(db, row, step):
     log(f"{slug}: {done}")
 
 
+def settle(slug, n, outcome, url=None):
+    """The Founder's answer for a Shot that waits for them: none, failed, or a job id with its result URL."""
+    db = connect()
+    n, r = int(n), unsettled(db, slug, int(n))
+    asked = (f"SHOTS-{slug}", f"Shot {n} (%) {FOR_YOU}%")
+    if not r or not db.execute("SELECT 1 FROM attention WHERE slug = ? AND message LIKE ? AND resolved_at IS NULL", asked).fetchone():
+        sys.exit(f"shots: Shot {n} of {slug} is not waiting for you")  # a call still running has no Attention item
+    if outcome == "none" and not url:
+        db.execute("DELETE FROM spend WHERE id = ?", (r["id"],))
+        if r["day"]:
+            book(db, -r["credits"], r["day"])
+    elif outcome == "failed" and not url:
+        db.execute("UPDATE spend SET settled = 1 WHERE id = ?", (r["id"],))
+    elif UUID.fullmatch(outcome) and url:
+        if not save(db, slug, n, r["step"], outcome, url):
+            sys.exit("shots: that result can't be used; nothing changed")
+        db.execute("UPDATE spend SET settled = 1, job_id = ? WHERE id = ?", (outcome, r["id"]))
+    else:
+        sys.exit("shots: settle takes none, failed, or a job id and its result URL")
+    db.execute("UPDATE attention SET resolved_at = datetime('now') WHERE slug = ? AND message LIKE ? AND resolved_at IS NULL", asked)
+    log(f"{slug} Shot {n}: settled")
+
+
 def main():
     db = connect()
     db.execute(f"""UPDATE attention SET resolved_at = datetime('now') WHERE slug GLOB 'SHOTS-*' AND resolved_at IS NULL
@@ -194,4 +258,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) in (5, 6) and sys.argv[1] == "settle" and sys.argv[3].isdecimal():
+        settle(sys.argv[2], *sys.argv[3:])
+    elif len(sys.argv) > 1:
+        sys.exit("usage: shots.py [settle <slug> <shot> none|failed|<job id> <url>]")
+    else:
+        main()
