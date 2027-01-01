@@ -464,7 +464,7 @@ m $F '"## Sources", *(f"- {u}" for u in cluster_sources(db, row["opp_id"]))' '"#
 m $F '({u})" for u in cluster_sources(db, row["opp_id"]))' '({u})" for u in rec["source_urls"])' $T "#40: the note links the Cluster's sources"
 
 m $V 'if VOICE["provider"] == "kokoro":' 'if False:' $VT "voice: Kokoro by choice never asks vidIQ"
-# --- first build: entries from a chat and from arXiv, model calls, README sources, the LangGraph run
+# --- first build: entries from a chat and from arXiv, model calls, README sources, the run of one Video
 E=lib/entries.py P=bin/papers.py M=lib/model_call.py U=bin/run.py ET=tests/python_test.sh MT=tests/model_call_test.sh UT=tests/run_test.sh
 m $E 'if len({domain(u) for u in loaded}) < 2:' 'if not loaded:' $ET "entries: 2 domains or no story"
 m $E 're.fullmatch(r"https://[^\s\"\\<>/?#@]+([/?#][^\s\"\\<>]*)?", url)' 'True' $ET "entries: only plain https links"
@@ -504,12 +504,10 @@ m $SC 'if repo else []) + [url]' 'if False else []) + [url]' $MT "judge: a repo'
 m $SC '<[/!a-zA-Z][^>]*>' '<[^>]*>' $MT "judge: < in a README is text"
 m $U 'fcntl.LOCK_EX | fcntl.LOCK_NB' 'fcntl.LOCK_SH | fcntl.LOCK_NB' $UT "run: one run at a time"
 m $U ', pass_fds=(lock,)' '' $UT "run: a killed run's step keeps the lock"
-m $U 'place(v) != run.get("before")' 'True' $UT "run: a step that moves nothing stops the run"
-m $U '            if due(v) != name:' '            if False:' $UT "run: a finished step is not repeated after a kill"
-m $U '{"unfiled": stage("reconcile") != 0}' '{"unfiled": stage("reconcile") == 99}' $UT "run: a failed reconcile stops the run"
+m $U 'place(v) == before:' 'False:' $UT "run: a step that moves nothing stops the run"
+m $U 'filed = stage("reconcile") == 0' 'filed = stage("reconcile") != 99' $UT "run: a failed reconcile stops the run"
 m $U ',
          "assembled": "a fix by hand: no step takes a Video in this state"' '' $UT "run: a state no step takes is said"
-m $U 'Command(resume=True) if at.interrupts else None' 'None' $UT "run: goes on from where it stopped"
 
 # --- mutations.sh itself
 m $I "grep '^m ' || true" "grep '^xm ' || true" $I 'mutations.sh: no check after exit $bad'

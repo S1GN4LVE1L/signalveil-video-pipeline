@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# bin/run.sh (LangGraph) over a throwaway Vault and DB: the real reconcile.py, and stand-ins for the other steps that only move the
-# Video. It stops at each decision, goes no further without it, and goes on after being killed. Skipped without LangGraph.
+# bin/run.py over a throwaway Vault and DB: the real reconcile.py, and stand-ins for the other steps that only move the
+# Video. It stops at each decision, goes no further without it, and goes on after being killed.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
-export SV_LANGGRAPH=${SV_LANGGRAPH:-$HOME/.local/share/signalveil/langgraph/bin/python}
-[ -x "$SV_LANGGRAPH" ] || { [ -n "${CI:-}" ] && { echo "FAIL: no LangGraph; CI runs bin/install-langgraph.sh"; exit 1; }; echo "run_test: skipped, run bin/install-langgraph.sh"; exit 0; }
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
 export T=$t REPO=$repo VAULT=$t/vault SV_STATE_DIR=$t/state SV_MEDIA_DIR=$t/media SV_NOTIFY=true SV_TODAY=2026-12-28 SV_BIN=$t/bin PYTHONDONTWRITEBYTECODE=1
@@ -37,7 +35,7 @@ else:
 P
 chmod +x "$SV_BIN/stage.sh"
 sql() { sqlite3 "$SV_STATE_DIR/opportunities.db" "$1"; }
-run() { "$repo/bin/run.sh" "$s" 2> "$t/err"; }
+run() { timeout 60 "$repo/bin/run.py" "$s" 2> "$t/err"; }
 expect() { [ "$1" = "$2" ] || fail "$3: expected '$2', got '$1' $(tail -3 "$t/err")"; }
 approve() { mv "$q"/*/"$s.md" "$t/moved.md"; mv "$t/moved.md" "$q/approved/$s.md"; }
 steps() { tr '\n' ' ' < "$t/steps"; }
@@ -45,8 +43,8 @@ python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import svdb; svdb.conne
 sql "INSERT INTO videos (slug, state) VALUES ('$s', 'proposed')"
 printf -- '---\ntitle: Demo\nstate: proposed\n---\n# Demo\n' > "$q/pending/$s.md"
 
-"$repo/bin/run.sh" no-such-video > /dev/null 2>&1 && fail "ran an unknown Video"
-expect "$("$repo/bin/run.sh")" "$s: proposed, waiting for your pick" "the list"
+"$repo/bin/run.py" no-such-video > /dev/null 2>&1 && fail "ran an unknown Video"
+expect "$("$repo/bin/run.py")" "$s: proposed, waiting for your pick" "the list"
 expect "$(run)" "$s: waiting for your pick" "a new Video"
 expect "$(run)" "$s: waiting for your pick" "run again with no pick"
 expect "$(steps)" "" "steps run before the pick"
