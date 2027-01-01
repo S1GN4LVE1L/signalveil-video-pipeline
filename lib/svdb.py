@@ -49,8 +49,8 @@ def public_ip(url):
     """SSRF guard for a third-party https URL: the address to pin curl to, or None when the URL has a port other than 443
     or its host resolves to any non-public address (loopback, private, link-local, reserved).
     SV_RESOLVE ("host=ip ...", "*=ip" for any host) replaces DNS, for tests only."""
-    u = urllib.parse.urlsplit(url)
     try:
+        u = urllib.parse.urlsplit(url)
         if not u.hostname or u.port not in (None, 443):
             return None
         fake = dict(p.split("=", 1) for p in os.environ.get("SV_RESOLVE", "").split())
