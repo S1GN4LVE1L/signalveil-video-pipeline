@@ -6,5 +6,5 @@ Line 1 is either "image <model> <aspect ratio> <max credits>" or "video <model> 
 4. Call jobs_wait with that job (index 0) until all_terminal is true, at most 20 times.
 Never call any other tool, and never generate a second time.
 Output one JSON object and nothing else: {"job_id": "<job id>", "url": "<the https result URL>", "credits": <credits from the quote>}.
-Only if jobs_wait says that the job failed, output {"error": "<short reason>", "job_id": "<job id>", "credits": <credits from the quote>}.
+Only if jobs_wait says that the job itself ended as failed, output {"failed": "<short reason>", "job_id": "<job id>", "credits": <credits from the quote>}.
 In every other case (a tool call failed, the job did not finish, no URL came back) output {"unknown": "<short reason>", "job_id": "<job id if any>", "credits": <credits from the quote>}.

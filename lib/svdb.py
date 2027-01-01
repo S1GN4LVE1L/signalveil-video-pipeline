@@ -87,9 +87,9 @@ def fetch(url, headers=(), max_bytes=-1, pin=None, binary=False):
     return None if p.returncode else body if binary else body.decode()
 
 
-def worker(name, text):
-    """stdout of bin/sv-claude <name>, or None if it failed."""
-    r = subprocess.run([str(REPO / "bin/sv-claude"), name], input=text, capture_output=True, text=True)
+def worker(name, text, pass_fds=()):
+    """stdout of bin/sv-claude <name>, or None if it failed. It inherits pass_fds: a lock held there lasts as long as it does."""
+    r = subprocess.run([str(REPO / "bin/sv-claude"), name], input=text, capture_output=True, text=True, pass_fds=pass_fds)
     if r.returncode:
         print(f"{pathlib.Path(sys.argv[0]).stem}: {name} worker exited {r.returncode}: {r.stderr.strip()[:300]}", file=sys.stderr)
         return None

@@ -20,6 +20,7 @@ case "\$*" in *agents/production.json*) ;; *) echo "unexpected worker: \$*" >&2;
 n=\$(( \$(cat "$t/prod-calls" 2>/dev/null || echo 0) + 1 )); echo \$n > "$t/prod-calls"
 cat > "$t/prod.\$n"
 [ -z "\$FAKE_EXIT" ] || exit "\$FAKE_EXIT"
+while [ -e "$t/pause" ]; do sleep 0.1; done
 if [ -n "\$FAKE_PROD" ]; then printf '%s\n' "\$FAKE_PROD"; exit 0; fi
 printf '{"job_id": "00000000-0000-4000-8000-%012d", "url": "https://cdn.higgsfield.example/%d.bin", "credits": %s}\n' \$n \$n "\$(head -1 "$t/prod.\$n" | awk '{print \$NF}')"
 EOF
@@ -94,7 +95,7 @@ video localonly gate1_approved "$local_shots"; c=$(calls); run
 [ "$(calls)" = "$c" ] && [ "$(state localonly)" = producing ] || fail "local-only Video: $(state localonly), $(( $(calls) - c )) calls"
 
 # --- 3 attempts per Shot, then a local card and Attention; the charges stay logged
-c=$(calls); video stubborn gate1_approved "$hook,$local_shots"; FAKE_PROD='{"error": "nsfw", "job_id": "00000000-0000-4000-8000-000000000999", "credits": 2}' run
+c=$(calls); video stubborn gate1_approved "$hook,$local_shots"; FAKE_PROD='{"failed": "nsfw", "job_id": "00000000-0000-4000-8000-000000000999", "credits": 2}' run
 [ "$(( $(calls) - c ))" = 3 ] || fail "a failing Still tried $(( $(calls) - c )) times, not 3"
 [ "$(shot stubborn 1 renderer)" = local ] && shot stubborn 1 fallback | grep -q '3 attempts used, the last still failed' || fail "no local card after 3 attempts"
 att stubborn | grep -qF 'Shot 1 (hook) is a local card instead of Higgsfield: 3 attempts used, the last still failed' || fail "3-attempt limit not in Attention: $(att stubborn)"
@@ -103,7 +104,7 @@ att stubborn | grep -qF 'Shot 1 (hook) is a local card instead of Higgsfield: 3 
 reconcile; [ -n "$(att stubborn)" ] || fail "reconcile resolved the Shots Attention"
 run; [ "$(( $(calls) - c ))" = 3 ] || fail "a fallen-back Shot was tried again"
 # a Shot's 3 attempts are its Still and animation together: a Still made at the second try leaves one animation attempt
-failed='{"error": "failed", "job_id": "00000000-0000-4000-8000-000000000998", "credits": 2}'
+failed='{"failed": "failed", "job_id": "00000000-0000-4000-8000-000000000998", "credits": 2}'
 c=$(calls); video tries gate1_approved "$hook"
 jq '.higgsfield.max_attempts = 1' "$repo/config/scoring.json" > "$t/one.json"; FAKE_PROD=$failed SV_SCORING=$t/one.json run
 sql "UPDATE videos SET state = 'gate1_approved' WHERE slug = 'tries'; UPDATE shots SET renderer = 'higgsfield', fallback = NULL WHERE slug = 'tries'"
@@ -147,6 +148,47 @@ c=$(calls); video crashed gate1_approved "$hook"; sql "INSERT INTO spend (slug, 
 [ "$(calls),$(state crashed)" = "$c,gate1_approved" ] && att crashed | grep -q 'waits for you' || fail "a booking without a reply was made again"
 video inflight gate1_approved "$hook" no-voice; sql "INSERT INTO spend (slug, shot, step, credits) VALUES ('inflight', 1, 'still', 2)"
 settle inflight 1 none && fail "settled a call that the Founder was not asked about (it may still be running)"
+# only a reply that says the job failed, and nothing else, is a failure: an error while waiting for the job is not
+n=0
+for r in '{"error": "jobs_wait timed out", "job_id": "00000000-0000-4000-8000-000000000001", "credits": 2}' \
+         '{"failed": "x", "unknown": "y", "job_id": "00000000-0000-4000-8000-000000000001", "credits": 2}' \
+         '{"failed": "x", "url": "https://cdn.higgsfield.example/a.bin", "job_id": "00000000-0000-4000-8000-000000000001", "credits": 2}' \
+         '{"failed": "x", "credits": 2}' \
+         '{"error": "over cap", "unknown": "y", "credits": 2}'; do
+  n=$((n + 1)); c=$(calls); video mixed$n gate1_approved "$hook"; FAKE_PROD=$r run; run
+  [ "$(( $(calls) - c )),$(state mixed$n),$(sql "SELECT sum(credits) FROM spend WHERE slug = 'mixed$n'")" = "1,gate1_approved,2.0" ] || fail "reply $r: taken as settled"
+done
+# while a run, or the worker of a killed run, can still submit, nothing is settled and no other run makes a call
+video busy gate1_approved "$hook"; FAKE_PROD=sorry run; c=$(calls)
+exec 8> "$SV_STATE_DIR/higgsfield.lock"; flock 8
+settle busy 1 none 8>&- && fail "settled while a run was going"
+grep -q 'still going' "$t/err" || fail "settle does not say why it refused: $(cat "$t/err")"
+video second gate1_approved "$hook"; run 8>&-; exec 8>&-
+[ "$(calls),$(sql "SELECT count(*) FROM spend WHERE slug = 'busy'")" = "$c,1" ] || fail "two runs at once"
+sql "DELETE FROM videos WHERE slug = 'second'"
+settle busy 1 none || fail "settle after the run: $(cat "$t/err")"
+sql "DELETE FROM videos WHERE slug = 'busy'"
+video orphan gate1_approved "$hook"; c=$(calls); touch "$t/pause"
+(cd "$repo" && exec bin/shots.py) 2> /dev/null & pid=$!
+for i in $(seq 100); do [ "$(calls)" = "$c" ] || break; sleep 0.1; done
+[ "$(calls)" = $((c + 1)) ] || fail "the paused worker did not start"
+kill -9 $pid; wait $pid 2> /dev/null || true
+run; [ -z "$(att orphan)" ] && [ "$(calls)" = $((c + 1)) ] || fail "a run went on while a killed run's worker was going: $(att orphan)"
+settle orphan 1 none && fail "settled while a killed run's worker was going"
+rm "$t/pause"; flock -w 20 "$SV_STATE_DIR/higgsfield.lock" true || fail "the killed run's worker never ended"
+run; [ "$(calls)" = $((c + 1)) ] && settle orphan 1 none || fail "a killed run's Shot can't be settled: $(cat "$t/err")"
+sql "DELETE FROM videos WHERE slug = 'orphan'"
+# the spend log and the caps' ledger change together or not at all
+stop="CREATE TRIGGER stop BEFORE INSERT ON api_calls BEGIN SELECT RAISE(ABORT, 'killed here'); END"
+video half gate1_approved "$hook"; c=$(calls); sql "$stop"; run; sql "DROP TRIGGER stop"
+[ "$(calls),$(sql "SELECT count(*) FROM spend WHERE slug = 'half'")" = "$c,0" ] || fail "a booking was half written"
+FAKE_PROD=sorry run; sql "$stop"; settle half 1 none && fail "settle hid a failed write"; sql "DROP TRIGGER stop"
+[ "$(sql "SELECT count(*) FROM spend WHERE slug = 'half'")" = 1 ] && [ -n "$(att half)" ] || fail "a half-done settle can't be done again"
+settle half 1 none || fail "settle again: $(cat "$t/err")"; sql "DELETE FROM videos WHERE slug = 'half'"
+# a booking from before v16 has no booking day: it is settled, and the Founder is told its credits stay counted
+video old gate1_approved "$hook"; sql "INSERT INTO spend (slug, shot, step, credits) VALUES ('old', 1, 'still', 2)"; run; before=$(credits)
+settle old 1 none && grep -q '2 credits stay counted' "$t/err" && [ "$(credits)" = "$before" ] || fail "old booking: $(cat "$t/err")"
+sql "DELETE FROM videos WHERE slug = 'old'"
 # an animation waits the same way, and is settled as an animation
 video anim gate1_approved "$hook"; run; sql "UPDATE videos SET state = 'stills_approved' WHERE slug = 'anim'"; c=$(calls); FAKE_PROD=sorry run; run
 [ "$(( $(calls) - c )),$(state anim)" = "1,stills_approved" ] || fail "an animation with an unknown outcome was made again"
@@ -220,12 +262,19 @@ sqlite3 "$m/opportunities.db" "INSERT INTO opportunities (opp_id, record, first_
 [ "$(sqlite3 "$m/opportunities.db" "SELECT \"table\" FROM pragma_foreign_key_list('scripts')")" = videos ] || fail "scripts no longer point at videos"
 sqlite3 "$m/opportunities.db" "UPDATE videos SET state = 'stills_pending' WHERE slug = 'a'" || fail "new state refused"
 
-# --- the v16 migration: a call logged with its job is settled, one without is not
+# --- the v16 migration: an old call is settled only where its Shot has that step's result or a local card; a job id proves neither
 u=$t/u; mkdir -p "$u"
-(cd "$repo" && for f in sql/00*.sql sql/010_*.sql; do cat "$f"; done; echo 'PRAGMA user_version = 10;') | sqlite3 "$u/opportunities.db"
-sqlite3 "$u/opportunities.db" "INSERT INTO spend (slug, shot, step, credits, job_id) VALUES ('a', 1, 'still', 2, 'j'), ('a', 2, 'still', 2, NULL)"
-(cd "$repo" && SV_STATE_DIR=$u python3 -c 'import sys; sys.path.insert(0, "lib"); import svdb; svdb.connect()')
-[ "$(sqlite3 "$u/opportunities.db" "SELECT group_concat(shot || ':' || settled) FROM spend")" = 1:1,2:0 ] || fail "migration: $(sqlite3 "$u/opportunities.db" 'SELECT * FROM spend')"
+(cd "$repo" && for f in sql/00*.sql sql/01[0-5]_*.sql; do cat "$f"; done; echo 'PRAGMA user_version = 15;') | sqlite3 "$u/opportunities.db"
+sqlite3 "$u/opportunities.db" "INSERT INTO shots (slug, n, renderer, still_file, clip_file, fallback) VALUES
+    ('a', 1, 'higgsfield', 's.png', NULL, NULL), ('a', 2, 'higgsfield', NULL, NULL, NULL), ('a', 3, 'local', NULL, NULL, 'why'), ('a', 4, 'higgsfield', 's.png', 'c.mp4', NULL);
+  INSERT INTO spend (slug, shot, step, credits, job_id) VALUES ('a', 1, 'still', 2, 'j'), ('a', 1, 'animation', 6, 'j'), ('a', 2, 'still', 2, 'j'),
+    ('a', 3, 'still', 2, 'j'), ('a', 4, 'animation', 6, 'j'), ('a', 2, 'still', 2, NULL)"
+# the schema and its version are one transaction: applied alone, the file already leaves version 16
+sqlite3 "$u/opportunities.db" < "$repo/sql/016_spend_settled.sql"
+[ "$(sqlite3 "$u/opportunities.db" 'PRAGMA user_version')" = 16 ] || fail "migration 16 commits without its version"
+(cd "$repo" && SV_STATE_DIR=$u python3 -c 'import sys; sys.path.insert(0, "lib"); import svdb; svdb.connect()') || fail "database does not open after migration 16"
+[ "$(sqlite3 "$u/opportunities.db" "SELECT group_concat(shot || step || settled) FROM (SELECT * FROM spend ORDER BY id)")" \
+  = 1still1,1animation0,2still0,3still1,4animation1,2still0 ] || fail "migration: $(sqlite3 "$u/opportunities.db" 'SELECT * FROM spend')"
 
 # --- Remotion (static here, rendered in remotion_test.sh): the theme is a Short's size with the 1.5 s bumper (stories 43, 45),
 # every composition takes its size from it, and each local Shot type has a composition and fixture props
