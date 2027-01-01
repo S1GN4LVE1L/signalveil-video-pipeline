@@ -22,12 +22,16 @@ def meta(body, *names):
     return ""
 
 
-def load(url):
-    """The page's HTML, or None. The URL may come from a model or a feed: checked before anything is fetched. No user:password@."""
+def load(url, whole=0):
+    """The page's HTML, or None. Only its first MAX_BYTES, or with whole=N all of it, None over N bytes. The URL may come from a model or a feed: checked before anything is fetched. No user:password@."""
     if not re.fullmatch(r"https://[^\s\"\\<>/?#@]+([/?#][^\s\"\\<>]*)?", url):
         return None
     ip = public_ip(url)
-    return (ip and fetch(url, max_bytes=MAX_BYTES, pin=ip)) or None
+    if not ip:
+        return None
+    if whole:
+        return (fetch(url, max_bytes=whole, pin=ip, binary=True) or b"").decode(errors="replace") or None
+    return fetch(url, max_bytes=MAX_BYTES, pin=ip) or None
 
 
 def describe(body):
@@ -61,7 +65,7 @@ def _add(feed, stories, log, pages):
             if got := body and describe(body):
                 loaded[canonical(url)] = (url, *got)
             else:
-                shown = re.sub(r"//[^/]*@", "//", str(url))[:200]  # no password in the log
+                shown = re.sub(r"[?#].*", "", re.sub(r"//[^/]*@", "//", str(url)), flags=re.S)[:200]  # no password or key in the log
                 log(f"{name}: could not read {shown!r}")
         if len({domain(u) for u in loaded}) < 2:
             log(f"left out, fewer than 2 domains loaded: {name}")
