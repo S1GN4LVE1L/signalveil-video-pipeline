@@ -1,5 +1,5 @@
 {
-  "changed": "2026-12-26: voice.provider kokoro, the Founder's choice for the first Short (vidiq tries vidIQ first, as before); 2026-12-11: #7 voice block (vidIQ River, Kokoro af_heart, 28 credits per started 1,000 chars); 2026-12-06: #18 Breakout from Competitor videos (views / that Competitor's median) replaces vidIQ's breakout score; #5 adds vidIQ volume near the threshold and Breakout [E full marks]; earlier: Doc §B.8 weights as written; YouTube top views a fifth demand signal (spec story 6); all-unknown demand rescales the other terms to 100",
+  "changed": "2026-12-30: higgsfield caps 150 credits a day and 1,000 a month, the Founder's choice (were 400 and 1,500); 2026-12-26: voice.provider kokoro, the Founder's choice for the first Short (vidiq tries vidIQ first, as before); 2026-12-11: #7 voice block (vidIQ River, Kokoro af_heart, 28 credits per started 1,000 chars); 2026-12-06: #18 Breakout from Competitor videos (views / that Competitor's median) replaces vidIQ's breakout score; #5 adds vidIQ volume near the threshold and Breakout [E full marks]; earlier: Doc §B.8 weights as written; YouTube top views a fifth demand signal (spec story 6); all-unknown demand rescales the other terms to 100",
   "threshold": 70,
   "show_top": 5,
   "weights": {
@@ -44,8 +44,8 @@
   },
   "higgsfield": {
     "credits_per_short": 120,
-    "credits_per_day": 400,
-    "credits_per_month": 1500,
+    "credits_per_day": 150,
+    "credits_per_month": 1000,
     "max_attempts": 3,
     "max_share": 0.2,
     "image_model": "nano_banana_pro",

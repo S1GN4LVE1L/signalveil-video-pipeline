@@ -189,7 +189,7 @@ TubeAlfred enrichment and comment mining (v1) · shortlist full-text fetch (Doc 
 - Gate 1 judge in v1 is the tool-less `claude -p`; Antigravity only behind a config switch after #60 (ADR 0001).
 - Cadence: 3 Shorts + 1 long Video a week, plus up to 3 Clips per long Video; ~5 Opportunities a day shown, ~1 approved.
 - Approval = folder moves in the Vault, seen in Obsidian (phone via sync); the daily note links what waits for the Founder.
-- Caps (one config file, retune after 2 weeks): vidIQ 60/day with a 300-credit floor; Higgsfield 120 per Short, 400 per long, 400/day, 1,500/month.
+- Caps (one config file, retune after 2 weeks): vidIQ 60/day with a 300-credit floor; Higgsfield 120 per Short, 400 per long, 150/day, 1,000/month.
 - State: `opportunities.db` is the source of truth; files are views; folder moves are input (ADR 0002).
 - Failures: retry once, then an Attention entry in the daily note + `notify-send`; the item stays put until the Founder acts.
 - Vocabulary: see GLOSSARY.md (Opportunity, Script, Video, Short, Clip, Shot, ...).
