@@ -72,10 +72,10 @@ video a
 gate2
 f=$q/ready/a.md
 [ "$(fm "$f" title)" = '"a: the MCP leak, fixed"' ] || fail "drafted title not in the frontmatter: $(cat "$f")"
-[ "$(fm "$f" thumbnail)" = thumbnail.jpg ] && [ "$(fm "$f" publish_at)" = "2030-01-09 17:00" ] || fail "thumbnail or publish_at not drafted: $(cat "$f")"
+[ "$(fm "$f" thumbnail)" = thumbnail.jpg ] && [ -z "$(fm "$f" publish_at)" ] && grep -q '^publish_at:' "$f" && grep -qF "the next slot is 2030-01-09 17:00" "$f" || fail "thumbnail or publish_at not drafted: $(cat "$f")"
 [ "$(grep -c '^title:' "$f")" = 1 ] || fail "old title line kept"
 [ "$(dims "$SV_MEDIA_DIR/a/thumbnail.jpg")" = mjpeg,640,360 ] || fail "thumbnail is not a JPEG of the plate Still: $(dims "$SV_MEDIA_DIR/a/thumbnail.jpg")"
-[ "$(sql "SELECT title || '|' || thumbnail || '|' || publish_at FROM packaging WHERE slug = 'a'")" = "a: the MCP leak, fixed|thumbnail.jpg|2030-01-09 17:00" ] \
+[ "$(sql "SELECT title || '|' || thumbnail || '|' || publish_at FROM packaging WHERE slug = 'a'")" = "a: the MCP leak, fixed|thumbnail.jpg|" ] \
   || fail "packaging row not written"
 grep -qF "## Gate 2" "$f" && grep -qF "## Assembly" "$f" || fail "Gate 2 section missing or Assembly lost: $(cat "$f")"
 grep -qF '<script>' "$t/stdin" && grep -qF 'Version 2.1 fixes the token leak.' "$t/stdin" || fail "title worker not given the Script"
@@ -87,14 +87,14 @@ video b
 sql "DELETE FROM shots WHERE slug = 'b'"
 FAKE_TITLE='{"title": "<b>Leak</b>"}' SV_TODAY=2030-01-11 gate2
 [ "$(fm "$q/ready/b.md" title)" = '"Working b"' ] || fail "unusable title used: $(fm "$q/ready/b.md" title)"
-[ "$(fm "$q/ready/b.md" publish_at)" = "2030-01-14 17:00" ] || fail "next slot after a Friday is not Monday 17:00"
+grep -qF "the next slot is 2030-01-14 17:00" "$q/ready/b.md" || fail "next slot after a Friday is not Monday 17:00"
 [ "$(dims "$SV_MEDIA_DIR/b/thumbnail.jpg")" = mjpeg,320,568 ] || fail "no plate: thumbnail is not a frame of final.mp4"
 
 # --- 2. Gate 2: the draft passes unedited; the Founder's edits are checked, a bad one Held with why, never fixed
 reconcile
 [ -f "$q/ready/a.md" ] || fail "Gate 2 file not in ready/"
-mv "$q/ready/a.md" "$q/approved/"; reconcile
-[ "$(state a)" = gate2_approved ] || fail "unedited draft not approved: $(state a) $(hold a)"
+sed -i 's/^publish_at:.*/publish_at: 2030-01-09 17:00/' "$q/ready/a.md"; mv "$q/ready/a.md" "$q/approved/"; reconcile
+[ "$(state a)" = gate2_approved ] || fail "draft with a publish time not approved: $(state a) $(hold a)"
 video c; gate2; reconcile
 sed -i 's/^title: .*/title: "Better <title>"/' "$q/ready/c.md"; mv "$q/ready/c.md" "$q/approved/"; reconcile
 [ "$(state c)" = flagged ] && grep -qF "title" <<< "$(hold c)" || fail "title with < not Held: $(state c) $(hold c)"
@@ -154,14 +154,15 @@ sql "UPDATE videos SET state = 'gate2_approved' WHERE slug = 'c'"
 distribute || { cat "$t/err"; fail "distribute.py failed"; }
 [ "$(inserts a)" = 1 ] && [ "$(inserts c)" = 1 ] || fail "not one insert each: a $(inserts a), c $(inserts c)"
 b=$(jq -r 'select(.method == "POST" and .query.uploadType == "resumable") | .body' "$log" | jq -c 'select(.snippet.title == "a: the MCP leak, fixed")')
-[ "$(jq -c .status <<< "$b")" = '{"privacyStatus":"private","publishAt":"2030-01-09T17:00:00+00:00","selfDeclaredMadeForKids":false,"containsSyntheticMedia":true}' ] \
+[ "$(jq -c .status <<< "$b")" = '{"privacyStatus":"private","selfDeclaredMadeForKids":false,"containsSyntheticMedia":true,"publishAt":"2030-01-09T17:00:00+00:00"}' ] \
   || fail "status wrong: $(jq -c .status <<< "$b")"
+[ "$(jq -c .paidProductPlacementDetails <<< "$b")" = '{"hasPaidProductPlacement":false}' ] || fail "paid promotion not answered"
 [ "$(jq -r .snippet.description <<< "$b")" = "Sources:
 https://github.com/x/y/releases/tag/v2.1
 https://example.com/advisory
 
 The voice and some visuals in this video are AI-made." ] || fail "description wrong: $(jq -r .snippet.description <<< "$b")"
-jq -e 'select(.method == "POST" and .query.uploadType == "resumable") | .query.part == "snippet,status" and .x_length != null' "$log" > /dev/null \
+jq -e 'select(.method == "POST" and .query.uploadType == "resumable") | .query.part == "snippet,status,paidProductPlacementDetails" and .x_length != null' "$log" > /dev/null \
   || fail "session start lacks part or X-Upload-Content-Length"
 [ "$(jq -r 'select(.method == "PUT") | .chunked' "$log" | sort -u)" = false ] || fail "bytes sent chunked, not with Content-Length"
 id=$(sql "SELECT video_id FROM uploads WHERE slug = 'a'")
@@ -203,6 +204,14 @@ reconcile; mv "$q/flagged/e.md" "$q/approved/"; reconcile
 [ "$(state e)" = gate2_approved ] || fail "re-approved not at gate2_approved: $(state e) $(hold e)"
 distribute || { cat "$t/err"; fail "send after re-approval failed"; }
 [ "$(state e)" = scheduled ] && [ "$(inserts e)" = 2 ] || fail "re-approval did not send it once more: $(state e), $(inserts e)"
+
+# --- 6b. approved as drafted, with no publish_at: a private draft, sent with no publishAt and kept private
+video n; gate2; reconcile; mv "$q/ready/n.md" "$q/approved/"; reconcile
+[ "$(state n)" = gate2_approved ] || fail "unedited draft not approved: $(state n) $(hold n)"
+distribute || { cat "$t/err"; fail "private draft not sent"; }
+b=$(jq -r 'select(.method == "POST" and .query.uploadType == "resumable") | .body' "$log" | jq -c 'select(.snippet.title | startswith("n: "))')
+[ "$(jq -c .status <<< "$b")" = '{"privacyStatus":"private","selfDeclaredMadeForKids":false,"containsSyntheticMedia":true}' ] || fail "private draft's status wrong: $(jq -c .status <<< "$b")"
+[ "$(state n)" = scheduled ] && [ "$(inserts n)" = 1 ] || fail "private draft not sent once: $(state n) $(inserts n)"
 
 # --- 7. a session URI on another host is refused before the token goes there; a publish time passed is Held
 video h; gate2; mv "$q/ready/h.md" "$q/approved/"; reconcile

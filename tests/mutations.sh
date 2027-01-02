@@ -29,9 +29,12 @@ m $F 'if off_beat(rec):
             continue' 'if False:
             continue' $T "off-beat no requests"
 m $F 'if used and used["n"] >= cap:' 'if False:' $T "youtube cap"
-m $F 'if not points:
-        return None' 'if not points:
+m $F 'if not answered:
+        return None' 'if not answered:
         return 0' $T "hn null"
+m $F 'if not points:  # never posted there says nothing about demand, unlike a post nobody voted for
+        return None' 'if not points:
+        return 0' $T "hn: a story never posted there is unknown, not 0"
 m $F 'joined = best[0] >= CFG["same_cluster_jaccard"]' 'joined = False' $T clustering
 m $F ' or row["cluster_id"] in clusters' '' $T "one per cluster"
 m $F 'first_seen = ? AND score >= ?' 'first_seen = ? AND score >= ? - 100' $T threshold
@@ -175,12 +178,12 @@ m $SC '            if r.returncode:' '            if False:' $ST "a failed claud
 m $SC 'WHERE slug = ? AND state = ?"' 'WHERE slug = ? AND ? IS NOT NULL"' $ST "a step keeps a Founder move made during its call"
 m $SC 'if not re.fullmatch(r"https://[^\s\"\\<>]+", url):' 'if not re.fullmatch(r"https?://\S+", url):' $ST "source URL can't break curl's config line"
 m $SC 'if not re.fullmatch(r"https://[^\s\"\\<>]+", url):' 'if not re.fullmatch(r"https?://[^\s\"\\<>]+", url):' $ST "https sources only"
-m $SC 'fetch(url, max_bytes=SOURCE_BYTES, pin=ip)' 'fetch(url, pin=ip)' $ST "source download byte-capped"
+m $SC 'fetch(u, max_bytes=SOURCE_BYTES, pin=ip)' 'fetch(u, pin=ip)' $ST "source download byte-capped"
 m $L 'return str(ips[0]) if ips and all(ip.is_global for ip in ips) else None' 'return str(ips[0]) if ips else None' $ST "SSRF: public addresses only"
 m $L 'if not u.hostname or u.port not in (None, 443):' 'if not u.hostname:' $ST "SSRF: port 443 only"
 m $L '[u.hostname] if literal else ' '' $ST "SSRF: address literals skip DNS"
 m $L '    if pin:' '    if False:' $ST "SSRF: fetch pinned to the checked address"
-m $SC 'fetch(url, max_bytes=SOURCE_BYTES, pin=ip)' 'fetch(url, max_bytes=SOURCE_BYTES)' $ST "SSRF: source fetch passes its pin"
+m $SC 'fetch(u, max_bytes=SOURCE_BYTES, pin=ip)' 'fetch(u, max_bytes=SOURCE_BYTES)' $ST "SSRF: source fetch passes its pin"
 m $L 'return codecs.getincrementaldecoder("utf-8")().decode(body[:max_bytes])' 'return body[:max_bytes].decode()' $ST "character cut at the cap dropped"
 m $SC 'if n not in cited]' 'if False]' $ST "writer cites every Claim"
 m $SC 'if norm(u) not in said]' 'if False]' $ST "unbacked statements are verbatim"
@@ -356,7 +359,8 @@ m $X '        final.unlink()' '        pass' $XT "assemble: a broken render leav
 G=bin/gate2.py D=bin/distribute.py Y=bin/youtube-auth.py DT=tests/distribute_test.sh
 m $G 'lambda r: schema_errors(SCHEMA, r) or title_errors(r["title"])' 'lambda r: []' $DT "gate2: drafted title checked"
 m $G '{k: script.get(k) for k in ("hook", "outline", "narration")}' 'script' $DT "gate2: title worker sees the Script only"
-m $G 'SLOT_DAYS, SLOT_TIME = (0, 2, 4), "17:00"' 'SLOT_DAYS, SLOT_TIME = (0, 1, 2, 3, 4), "17:00"' $DT "gate2: publish_at the next Mon/Wed/Fri"
+m $G 'SLOT_DAYS, SLOT_TIME = (0, 2, 4), "17:00"' 'SLOT_DAYS, SLOT_TIME = (0, 1, 2, 3, 4), "17:00"' $DT "gate2: names the next Mon/Wed/Fri"
+m $G '"publish_at": ""}' '"publish_at": next_slot()}' $DT "gate2: drafted with no publish time"
 m $G '["-i", still[0]] if still else ' '' $DT "gate2: thumbnail from the plate Still"
 m $G 'AND p.slug IS NULL' '' $DT "gate2: Packaging drafted once"
 m $G 'return re.sub(r"[<>]", "", clean(record.get("working_title") or slug))[:100]' 'return slug' $DT "gate2: working title when no title is usable"
@@ -368,16 +372,18 @@ m $R 'f.suffix.lower() in (".jpg", ".jpeg", ".png") and ' '' $DT "Gate 2: thumbn
 m $R '
                 and f.stat().st_size <= 2 * 1024 * 1024' '' $DT "Gate 2: thumbnail at most 2 MB"
 m $R 'when is None or when <= datetime.datetime.now() + datetime.timedelta(minutes=10)' 'when is None' $DT "Gate 2: publish_at still to come"
+m $R 'if publish_at and (when is None' 'if (when is None' $DT "Gate 2: an empty publish_at is a private draft"
 m $R 're.fullmatch(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?", value)' 'True' $DT "Gate 2: publish_at written YYYY-MM-DD HH:MM"
-m $R '(title, thumbnail or "", publish_time(publish_at).strftime("%Y-%m-%d %H:%M"), slug)' '(title, thumbnail or "", publish_time(publish_at).strftime("%Y-%m-%d %H:%M"), "none")' $DT "Gate 2: the Founder's edits replace the draft"
+m $R '(title, thumbnail or "", publish_time(publish_at).strftime("%Y-%m-%d %H:%M") if publish_at else "", slug)' '(title, thumbnail or "", publish_time(publish_at).strftime("%Y-%m-%d %H:%M") if publish_at else "", "none")' $DT "Gate 2: the Founder's edits replace the draft"
 m $R '    db.execute("DELETE FROM uploads WHERE slug = ? AND video_id IS NULL", (slug,))' '    pass' $DT "Gate 2: re-approval drops a session with no video id"
 m $R '(slug,)).fetchone()):' '(slug,)).fetchone() and 0):' $DT "Gate 2: a Video Held at Gate 2 is checked again on approval"
 m $R '    if db.execute("SELECT 1 FROM packaging WHERE slug = ?", (slug,)).fetchone():' '    if True:' $DT "Gate 2: not passed before its Packaging is drafted"
 m $R " AND slug NOT GLOB 'UPLOAD-*'" "" $DT "reconcile leaves UPLOAD- Attention to distribute.py"
 m $D '"privacyStatus": "private"' '"privacyStatus": "public"' $DT "distribute: sent private"
-m $D '"publishAt": publish_time(row["publish_at"]).astimezone().isoformat(),' '' $DT "distribute: publishAt sent"
+m $D 'meta["status"]["publishAt"] = publish_time(row["publish_at"]).astimezone().isoformat()' 'pass' $DT "distribute: publishAt sent"
+m $D '"hasPaidProductPlacement": False' '"hasPaidProductPlacement": True' $DT "distribute: no paid promotion"
 m $D '"selfDeclaredMadeForKids": False, ' '' $DT "distribute: not made for kids"
-m $D '"containsSyntheticMedia": True' '"containsSyntheticMedia": False' $DT "distribute: synthetic media disclosed"
+m $D '"containsSyntheticMedia": True}' '"containsSyntheticMedia": False}' $DT "distribute: synthetic media disclosed"
 m $D ' + "\n\n" + AI_LINE' '' $DT "distribute: AI-made line in the description"
 m $D 'dict.fromkeys(c["source_url"] for c in script["claims"])' '[]' $DT "distribute: each Claim's source in the description"
 m $D '    if mode & 0o077:' '    if False:' $DT "distribute: token file must be mode 600"
@@ -456,6 +462,52 @@ m $L 'for r in (own, *mates)' 'for r in (own,)' $ST "#40: Gate 1 counts the Clus
 m $SC 'rec["source_urls"] = cluster_sources(db, row["opp_id"])' 'rec["source_urls"] = rec["source_urls"]' $ST "#40: the writer sees the Cluster's sources"
 m $F '"## Sources", *(f"- {u}" for u in cluster_sources(db, row["opp_id"]))' '"## Sources", *(f"- {u}" for u in rec["source_urls"])' $T "#40: the pending file lists the Cluster's sources"
 m $F '({u})" for u in cluster_sources(db, row["opp_id"]))' '({u})" for u in rec["source_urls"])' $T "#40: the note links the Cluster's sources"
+
+m $V 'if VOICE["provider"] == "kokoro":' 'if False:' $VT "voice: Kokoro by choice never asks vidIQ"
+# --- first build: entries from a chat and from arXiv, model calls, README sources, the run of one Video
+E=lib/entries.py P=bin/papers.py M=lib/model_call.py U=bin/run.py ET=tests/python_test.sh MT=tests/model_call_test.sh UT=tests/run_test.sh
+m $E 'if len({domain(u) for u in loaded}) < 2:' 'if not loaded:' $ET "entries: 2 domains or no story"
+m $E 're.fullmatch(r"https://[^\s\"\\<>/?#@]+([/?#][^\s\"\\<>]*)?", url)' 'True' $ET "entries: only plain https links"
+m $E '/?#@]+(' '/?#]+(' $ET "entries: no link with a user name or password"
+m $E 'isinstance(url, str) and (pages' '(pages' $ET "entries: a link that is no string is left out"
+m $E 'fcntl.flock(lock, fcntl.LOCK_EX)' 'pass' $ET "entries: one import at a time"
+m $E 're.sub(r"//[^/]*@", "//", str(url))' 'str(url)' $ET "entries: no password in the log"
+m $E 're.sub(r"[?#].*", "", ' 're.sub(r"^$", "", ' $ET "entries: no key from a link in the log"
+m $L '    try:
+        u = urllib.parse.urlsplit(url)
+        if not u.hostname' '    u = urllib.parse.urlsplit(url)
+    try:
+        if not u.hostname' $ET "public_ip: a bad host is refused, not a crash"
+m $E 'pin=ip) or None' 'pin=None) or None' $ET "entries: requests pinned to the checked address"
+m $E 'pin=ip, binary=True' 'pin=None, binary=True' $ET "entries: a full text pinned to the checked address"
+m $E 'if key not in have:' 'if True:' $ET "entries: a page added once"
+m $E 'min([0, *(e["id"]' 'max([0, *(e["id"]' $ET "entries: ids below 0"
+m $P 'if canonical(url) in seen:' 'if False:' $ET "papers: a seen paper is not read again"
+m $P 'if m[1].lower() != "arxiv" and' 'if' $ET "papers: arXiv's own repo is not the paper's"
+m $P ' and repo.lower() != "brucemiller/latexml"' '' $ET "papers: nor is its HTML converter"
+m $P 'if len({url.lower() for url, _ in found}) != 1:' 'if not found:' $ET "papers: a full text with two repos names none"
+m $P ', whole=FULL)' ')' $ET "papers: a full text is read whole or not at all"
+m $P 'body = re.split(r"<section\b[^>]*\bltx_bibliography\b", body)[0]' 'pass' $ET "papers: a repo in the references is not the paper's"
+m $P 'if any(OWN.search(s) and' 'if any(' $ET "papers: a tool the paper only uses is not its repo"
+m $P ' and not OTHERS.search(s)' '' $ET "papers: a tool the code builds on is not its repo"
+m $P 'sentence(text[max(0, at - 1000):at])' 'text[max(0, at - 1000):at]' $ET "papers: only the sentence with the link counts"
+m $P '|^){CODE}.*\b(available|' '|^){CODE}.*|\b(available|' $ET "papers: a dataset or tool that is available is not its code"
+m $P 're.fullmatch(r"[\w./-]+", str(i.get("id", "")))' 'True' $ET "papers: only plain arXiv ids"
+m $P '"RADAR_HOME": str(home)' '"RADAR_HOME": str(STATE / "radar")' $ET "papers: its own radar state each day"
+m $P 'key=lambda i: -i["score"]' 'key=lambda i: i["score"]' $ET "papers: best score first"
+m $M 'code = code or 1' 'pass' $MT "sv-claude: an error reply fails"
+m $M 'raw = (str(got.get("result") or "") + "\n").encode()' 'pass' $MT "sv-claude: prints the reply's text only"
+m $M '    except Exception as e:' '    except ZeroDivisionError as e:' $MT "sv-claude: a failed log doesn't fail the call"
+m $M 'if DB.exists():' 'if True:' $MT "sv-claude: a call creates no state database"
+m $M 'sys.exit(code)' 'sys.exit(0)' $MT "sv-claude: the CLI's exit code kept"
+m $SC 'if repo else []) + [url]' 'if False else []) + [url]' $MT "judge: a repo's README is its source"
+m $SC '<[/!a-zA-Z][^>]*>' '<[^>]*>' $MT "judge: < in a README is text"
+m $U 'fcntl.LOCK_EX | fcntl.LOCK_NB' 'fcntl.LOCK_SH | fcntl.LOCK_NB' $UT "run: one run at a time"
+m $U ', pass_fds=(lock,)' '' $UT "run: a killed run's step keeps the lock"
+m $U 'place(v) == before:' 'False:' $UT "run: a step that moves nothing stops the run"
+m $U 'filed = stage("reconcile") == 0' 'filed = stage("reconcile") != 99' $UT "run: a failed reconcile stops the run"
+m $U ',
+         "assembled": "a fix by hand: no step takes a Video in this state"' '' $UT "run: a state no step takes is said"
 
 # --- mutations.sh itself
 m $I "grep '^m ' || true" "grep '^xm ' || true" $I 'mutations.sh: no check after exit $bad'

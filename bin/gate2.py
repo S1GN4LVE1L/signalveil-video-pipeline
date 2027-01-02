@@ -3,7 +3,8 @@
 - `title`: from the tool-less `bin/sv-claude title` pass over its approved Script only (hook, Outline, narration), matching
   schemas/title.schema.json and YouTube's title rules, retried once; else the Opportunity's working title;
 - `thumbnail`: thumbnail.jpg in its media folder, from the Still of its thumbnail plate Shot, else a frame of final.mp4;
-- `publish_at`: the first Mon, Wed or Fri after SV_TODAY, 17:00 local time.
+- `publish_at`: empty, so it stays a private draft on YouTube until the Founder sets a time; the section names the next
+  slot, the first Mon, Wed or Fri after SV_TODAY, 17:00 local time.
 They go into its packaging row and its file's frontmatter, with a `## Gate 2` section saying they can be edited; reconcile
 reads the Founder's edits when the file is moved to approved/. Env: see lib/svdb.py, SV_FFMPEG.
 """
@@ -71,9 +72,9 @@ def note(row, pack):
     body += "\n\n## Gate 2\n" + "\n".join([
         "Packaging, editable in the frontmatter above: `title` (1 to 100 characters, no < or >), `thumbnail` (a JPEG or PNG "
         "of at most 2 MB in this Video's media folder; empty lets YouTube pick a frame) and `publish_at` (local time, "
-        "YYYY-MM-DD HH:MM).", "", thumb, "",
-        "Move this file to approved/ to pass Gate 2: it goes to YouTube as a private Video that is published at "
-        "`publish_at`. Or move it to rejected/ (add a one-word `reason:` line if you like).", ""])
+        f"YYYY-MM-DD HH:MM; the next slot is {next_slot()}).", "", thumb, "",
+        "Move this file to approved/ to pass Gate 2: it goes to YouTube as a private Video. With `publish_at` "
+        "empty it stays private; with a time, YouTube publishes it then. It is sent as having no paid promotion. Or move it to rejected/ (add a one-word `reason:` line if you like).", ""])
     path.write_text("---\n" + "\n".join(lines) + "\n---\n" + body)
 
 
@@ -83,9 +84,10 @@ def main():
                              JOIN assemblies a USING (slug) LEFT JOIN opportunities o USING (opp_id) LEFT JOIN packaging p USING (slug)
                              WHERE v.state = 'gate2_pending' AND v.kind = 'short' AND p.slug IS NULL ORDER BY v.slug""").fetchall():
         slug, script = row["slug"], json.loads(row["script"])
+        os.environ["SV_SLUG"] = slug  # sv-claude logs it with each model call
         try:
             pack = {"title": title(slug, script, json.loads(row["record"] or "{}")), "thumbnail": thumbnail(db, slug, script, row["file"]),
-                    "publish_at": next_slot()}
+                    "publish_at": ""}
         except Exception as e:  # one bad Video must not stop the others; it is drafted next run
             log(f"{slug}: {e!r}")
             continue

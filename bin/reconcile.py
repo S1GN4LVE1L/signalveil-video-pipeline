@@ -132,7 +132,7 @@ def title_errors(title):
 
 def packaging_errors(slug, title, thumbnail, publish_at):
     """What is wrong with a Video's Packaging, in the Founder's words: YouTube's title rules, one of the Video's own
-    images within thumbnails.set's limits (none lets YouTube pick a frame), a local time still to come."""
+    images within thumbnails.set's limits (none lets YouTube pick a frame), a local time still to come (none: a private draft)."""
     errs = title_errors(title)
     if thumbnail:  # empty or missing: YouTube picks a frame
         folder = (MEDIA / slug).resolve()
@@ -141,8 +141,8 @@ def packaging_errors(slug, title, thumbnail, publish_at):
                 and f.stat().st_size <= 2 * 1024 * 1024):
             errs.append(f"thumbnail must be a JPEG or PNG of at most 2 MB in {folder}")
     when = publish_time(publish_at)
-    if when is None or when <= datetime.datetime.now() + datetime.timedelta(minutes=10):  # time left to send it
-        errs.append("publish_at must be a time to come, written YYYY-MM-DD HH:MM (local time)")
+    if publish_at and (when is None or when <= datetime.datetime.now() + datetime.timedelta(minutes=10)):  # time left to send it
+        errs.append("publish_at must be a time to come, written YYYY-MM-DD HH:MM (local time), or empty for a private draft")
     return errs
 
 
@@ -169,7 +169,7 @@ def gate2(db, slug, text):
         db.execute("UPDATE videos SET state = 'flagged', hold = ?, updated_at = datetime('now') WHERE slug = ?", (hold, slug))
         return
     db.execute("UPDATE packaging SET title = ?, thumbnail = ?, publish_at = ?, updated_at = datetime('now') WHERE slug = ?",
-               (title, thumbnail or "", publish_time(publish_at).strftime("%Y-%m-%d %H:%M"), slug))
+               (title, thumbnail or "", publish_time(publish_at).strftime("%Y-%m-%d %H:%M") if publish_at else "", slug))
     db.execute("DELETE FROM uploads WHERE slug = ? AND video_id IS NULL", (slug,))
     db.execute("UPDATE videos SET hold = NULL, state = 'gate2_approved', updated_at = datetime('now') WHERE slug = ?", (slug,))
 

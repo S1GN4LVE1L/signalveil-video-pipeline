@@ -37,5 +37,8 @@ fi
 
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 cd "$work"   # empty cwd: no project files or settings leak in
-printf '%s\n' "$input" | timeout "${SV_TIMEOUT:-600}" "$CLAUDE" -p --permission-mode dontAsk --max-turns "$max_turns" --tools "" --strict-mcp-config \
-    --setting-sources project --no-session-persistence "${extra[@]}"
+code=0 start=$SECONDS
+printf '%s\n' "$input" | timeout "${SV_TIMEOUT:-600}" "$CLAUDE" -p --output-format json --permission-mode dontAsk --max-turns "$max_turns" --tools "" --strict-mcp-config \
+    --setting-sources project --no-session-persistence "${extra[@]}" > "$work/reply" || code=$?
+# prints the reply's text alone and logs the call in model_calls (worker, Video, input hash, model, tokens, seconds, exit code)
+printf '%s\n' "$input" | python3 -B "$repo/lib/model_call.py" "$worker" "$code" "$((SECONDS - start))" "$work/reply"

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Distribution worker (ADR 0004; issue #11; plans/issue-11-gate2-distribution.md): each `gate2_approved` Short goes to
-the Channel as a private Video that YouTube publishes at its publish_at. No model and no MCP server: it reads only the DB
+the Channel as a private Video that YouTube publishes at its publish_at, or that stays a private draft when it has none. No model and no MCP server: it reads only the DB
 (the Packaging checked at Gate 2, the approved Script's Claims, final.mp4) and is the only reader of the YouTube token
 file $SV_CONFIG_DIR/youtube-upload (JSON client_id, client_secret, refresh_token; written by bin/youtube-auth.py), which
 must be mode 600 or nothing is sent.
-- Resumable videos.insert, part snippet,status: title, a description of each Claim's source link and the AI-made line,
-  privacyStatus private, publishAt, selfDeclaredMadeForKids false, containsSyntheticMedia true. Then thumbnails.set, and
-  the Video is `scheduled`.
+- Resumable videos.insert, part snippet,status,paidProductPlacementDetails: title, a description of each Claim's source link
+  and the AI-made line, privacyStatus private, publishAt only with a publish_at, selfDeclaredMadeForKids false,
+  containsSyntheticMedia true, hasPaidProductPlacement false (sent because it has no default since 2026-11-16). Then
+  thumbnails.set, and the Video is `scheduled`, a private draft too.
 - Never twice: the session URI is stored in `uploads` (one row per Video) before any byte is sent, then the video id.
   A stored id is never sent again. A stored session is asked how far it got: finished gives the id, 308 resumes after the
   bytes YouTube has, a 5xx or network error is tried next run, and anything else Holds the Video: a session that ended
@@ -105,9 +106,11 @@ def description(script):
 def start(row, auth, size):
     """A new resumable session for the Video: its URI. No video exists on YouTube until every byte is sent."""
     meta = {"snippet": {"title": row["title"], "description": description(json.loads(row["script"]))},
-            "status": {"privacyStatus": "private", "publishAt": publish_time(row["publish_at"]).astimezone().isoformat(),
-                       "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True}}
-    status, headers, _ = request("POST", f"{YOUTUBE}/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
+            "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": True},
+            "paidProductPlacementDetails": {"hasPaidProductPlacement": False}}
+    if row["publish_at"]:  # without one it is a private draft: nothing publishes it but the Founder
+        meta["status"]["publishAt"] = publish_time(row["publish_at"]).astimezone().isoformat()
+    status, headers, _ = request("POST", f"{YOUTUBE}/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status,paidProductPlacementDetails",
                                  json.dumps(meta).encode(), [auth, ("Content-Type", "application/json; charset=UTF-8"),
                                                              ("X-Upload-Content-Length", str(size)), ("X-Upload-Content-Type", "video/mp4")])
     uri = headers.get("Location")
@@ -160,11 +163,11 @@ def send(db, row, auth):
         status, _, _ = request("POST", f"{YOUTUBE}/upload/youtube/v3/thumbnails/set?videoId={urllib.parse.quote(vid)}", f.read_bytes(),
                                [auth, ("Content-Type", "image/png" if f.suffix.lower() == ".png" else "image/jpeg")])
         if status != 200:
-            raise RuntimeError(f"it is on YouTube ({vid}, private, scheduled) but its thumbnail was refused (HTTP {status}); "
+            raise RuntimeError(f"it is on YouTube ({vid}, private) but its thumbnail was refused (HTTP {status}); "
                                "only the thumbnail is tried again")
     db.execute("UPDATE videos SET state = 'scheduled', updated_at = datetime('now') WHERE slug = ? AND state = 'gate2_approved'", (slug,))
     resolve(db, slug)
-    log(f"{slug}: on YouTube as {vid}, private, published at {row['publish_at']}")
+    log(f"{slug}: on YouTube as {vid}, private, {'published at ' + row['publish_at'] if row['publish_at'] else 'a draft with no publish time'}")
 
 
 def main():

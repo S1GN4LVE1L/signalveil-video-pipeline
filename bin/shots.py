@@ -14,7 +14,7 @@ step; after that, or past the per-Short cap, the Shot falls back to a local card
 does a daily or monthly cap, which leaves the Video waiting for the next run. Result URLs go through the SSRF guard.
 Media goes to $SV_MEDIA_DIR/<slug>/. Env: see lib/svdb.py, SV_SCORING, SV_SHOTS.
 """
-import json, pathlib, re, sys
+import json, os, pathlib, re, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "lib"))
@@ -185,6 +185,7 @@ def main():
                                ("stills_approved", "animation", "")):
         for row in db.execute("""SELECT v.slug, v.state, v.folder, s.script FROM videos v JOIN scripts s USING (slug)
                                  WHERE v.state = ? AND s.script IS NOT NULL""" + extra, (state,)).fetchall():
+            os.environ["SV_SLUG"] = row["slug"]  # sv-claude logs it with each model call
             try:
                 advance(db, row, step)
             except Exception as e:  # one bad Video must not stop the others

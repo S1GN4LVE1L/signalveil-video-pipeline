@@ -51,6 +51,8 @@ EOF
 chmod +x "$t/bin/claude" "$t/bin/curl" "$t/bin/kokoro"
 (cd "$repo" && python3 -c 'import sys; sys.path.insert(0, "lib"); import svdb; svdb.connect()')
 
+jq '.voice.provider = "vidiq"' "$repo/config/scoring.json" > "$t/scoring.json"; export SV_SCORING=$t/scoring.json  # vidIQ first; the repo's own choice is tested last
+
 narration='Version 2.1 of the MCP file server stops handing tokens to every client that connects.'
 # video <slug> <state> [narration]: a Video with its Script (Gate 1-approved Videos have their file in approved/)
 video() {
@@ -191,4 +193,11 @@ sql "SELECT message FROM attention WHERE slug = 'VOICE-nokokoro' AND resolved_at
 run
 [ "$(vo nokokoro provider)" = kokoro ] || fail "Kokoro not retried on the next run"
 [ -z "$(sql "SELECT 1 FROM attention WHERE slug = 'VOICE-nokokoro' AND resolved_at IS NULL")" ] || fail "voice Attention not resolved"
+
+# --- the repo's own setting: Kokoro by choice, with vidIQ never asked although it has the credits
+printf '4000\n' > "$t/balances"; b=$(calls balance) v=$(calls voice); video chosen gate1_approved
+SV_SCORING=$repo/config/scoring.json run
+[ "$(vo chosen provider),$(vo chosen voice)" = "kokoro,af_heart" ] || fail "the chosen voice is not Kokoro: $(vo chosen 'provider, voice')"
+[ "$(calls balance),$(calls voice)" = "$b,$v" ] || fail "vidIQ asked although Kokoro is the choice"
+vo chosen fallback | grep -q 'chosen voice' || fail "no reason recorded for Kokoro: $(vo chosen fallback)"
 echo "voice_test: ok"

@@ -42,11 +42,11 @@ cat > "$t/bin/curl" <<EOF
 url=\$(sed -n 's/^url = "\(.*\)"\$/\1/p'); echo "\$url" >> "$t/http.log"
 case "\$url" in
   *hn.algolia.com*securitylab.example.com*) echo '{"hits":[{"points":250},{"points":3}]}' ;;
-  *hn.algolia.com*cve.example.org*) echo '{"hits":[]}' ;;
+  *hn.algolia.com*cve.example.org*|*hn.algolia.com*minor*) echo '{"hits":[]}' ;;
   *hn.algolia.com*news.example.org*) echo '{"hits":[{"points":120}]}' ;;
   *hn.algolia.com*github.com*acme*) echo '{"hits":[{"points":40}]}' ;;
   *hn.algolia.com*aiweekly.example.com*) exit 22 ;;
-  *hn.algolia.com*) echo '{"hits":[]}' ;;
+  *hn.algolia.com*) echo '{"hits":[{"points":0}]}' ;;
   https://www.youtube.com/feeds/videos.xml?channel_id=UCcompetitor0000000000aa)
     if [ -n "\$FAKE_RSS_VIEWS" ]; then sed "s/views=\"[0-9]*\"/views=\"\$FAKE_RSS_VIEWS\"/" "$fx/competitor-rss.xml"; else cat "$fx/competitor-rss.xml"; fi ;;
   https://www.googleapis.com/youtube/v3/channels?part=contentDetails\&id=UCcompetitor0000000000aa\&key=test-key)
@@ -141,6 +141,7 @@ grep -q -e gossip -e celebrity "$t/http.log" && fail "off-Beat Opportunity was e
 # signals: answered values, answered zero, and unknown (null) with where each came from
 [ "$(opp 'AgentGuard' "json_extract(demand_signals, '$.gh_stars_7d.value')")" = 80 ] || fail "GitHub stars in 7 days wrong"
 [ "$(opp 'MCP servers' "json_extract(demand_signals, '$.hn_points.value')")" = 250 ] || fail "HN points wrong"
+[ "$(sql "SELECT json_type(demand_signals, '$.hn_points.value') || json_extract(demand_signals, '$.hn_points.source') FROM opportunities WHERE record LIKE '%Two-source minor%' LIMIT 1")" = "nullhn.algolia.com: no story links a source URL" ] || fail "a story never posted to Hacker News not left unknown"
 [ "$(opp 'MCP servers' "json_extract(demand_signals, '$.yt_top_views.value')")" = 50000 ] || fail "YouTube top views wrong"
 for s in hn_points gh_stars_7d yt_top_views; do
   [ "$(opp 'LLM API' "json_type(demand_signals, '$.$s.value')")" = null ] || fail "missing $s not stored as null"
