@@ -150,6 +150,7 @@ sql "DELETE FROM api_calls"
 printf '400\n' > "$t/balances"; video draft gate1_approved; vc=$(calls voice); bc=$(calls balance); before=$(credits)
 run --draft draft
 [ "$(cat "$SV_MEDIA_DIR/draft/draft.wav")" = RIFFfake-af_heart ] || fail "draft.wav not rendered"
+[ "$(cat "$t/kokoro-in")" = "MCP leaked tokens $narration" ] || fail "draft did not read the approved hook and narration"
 [ "$(calls voice),$(calls balance),$(credits)" = "$vc,$bc,$before" ] || fail "draft run called vidIQ or spent credits"
 [ -z "$(vo draft provider)" ] || fail "draft run recorded a final voiceover"
 [ -e "$SV_MEDIA_DIR/draft/narration.wav" ] && fail "draft run wrote the final voiceover"

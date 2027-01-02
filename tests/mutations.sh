@@ -539,6 +539,7 @@ m prompts/script.md '`claims`: every Claim,' '`claims`: each Claim the narration
 m $L "return f\"{script['hook']} {script['narration']}\"" "return script['narration']" $VT "voice_text has the hook"
 m $A 'voice_text(json.loads(r["script"])) == lines[1]' 'json.loads(r["script"]).get("narration") == lines[1]' $I "voice gate takes the hook"
 m $V 'voice_one(db, slug, voice_text(json.loads(row["script"])))' 'voice_one(db, slug, json.loads(row["script"])["narration"])' $VT "voice says the hook"
+m $V 'kokoro(voice_text(json.loads(rows[0]["script"]))' 'kokoro(json.loads(rows[0]["script"])["narration"]' $VT "draft says the hook"
 m $K 'differences(voice_text(script), words)' 'differences(script["narration"], words)' $KT "check hears the hook"
 m $X 'captions(voice_text(script),' 'captions(script["narration"],' $XT "captions carry the hook"
 m $X 'given == " ".join(voice_text(script).split())' 'given == " ".join(script["narration"].split())' $XT "caption check has the hook"
